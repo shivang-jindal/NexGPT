@@ -3,7 +3,7 @@ import type { AIProvider } from '@/shared/types';
 /**
  * AI provider registry.
  *
- * One table describes every backend NexWork can talk to. Four request shapes
+ * One table describes every backend NexGPT can talk to. Four request shapes
  * cover all of them:
  *
  * - `gemini`            native `generateContent`

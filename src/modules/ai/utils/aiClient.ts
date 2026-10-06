@@ -21,7 +21,7 @@ export interface AIKey {
   label: string;
   apiKey: string;
   /**
-   * Optional on input: keys persisted before NexWork supported multiple
+   * Optional on input: keys persisted before NexGPT supported multiple
    * providers carry no provider field and are backfilled to 'gemini' on load.
    * Every call site below normalises it before use.
    */

@@ -83,7 +83,7 @@ export const AIProvidersPage: React.FC = () => {
         eyebrow="AI Assist"
         eyebrowIcon={<Sparkles className="h-3.5 w-3.5" />}
         title="AI keys"
-        description="NexWork talks to your chosen AI provider, and rotates to your next key the moment one runs out of quota. Add several up front so you never stop mid-task."
+        description="NexGPT talks to your chosen AI provider, and rotates to your next key the moment one runs out of quota. Add several up front so you never stop mid-task."
         actions={
           <>
             <a

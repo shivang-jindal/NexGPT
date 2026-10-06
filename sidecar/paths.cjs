@@ -48,9 +48,15 @@ function isPackaged() {
  *   Linux    $XDG_CONFIG_HOME/workos  (or ~/.config/workos)
  */
 function userDataDir() {
+  // Authoritative when the Electron shell started us: it owns the folder and
+  // already resolved it, so there is nothing to recompute or disagree about.
+  const fromShell = (process.env.WORKOS_USER_DATA || '').trim();
+  if (fromShell) return path.join(fromShell);
+
+  // Standalone sidecar (tests, or `npm run sidecar` with no shell).
   if (process.platform === 'win32') {
     const base = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-    return path.join(base, 'WORKOS');
+    return path.join(base, 'NexGPT');
   }
   if (process.platform === 'darwin') {
     return path.join(os.homedir(), 'Library', 'Application Support', 'WORKOS');

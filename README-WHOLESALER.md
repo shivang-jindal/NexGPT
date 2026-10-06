@@ -1,4 +1,4 @@
-# WORKOS
+# NexGPT
 
 A **local-first desktop tool for textile wholesalers** that also carries a full
 project-capture workspace. Everything runs on your machine; data lives in this
@@ -211,7 +211,7 @@ path.
 
 ## Desktop app
 
-WORKOS ships as a real Windows application, not a website you visit.
+NexGPT ships as a real Windows application, not a website you visit.
 
 ```bash
 npm run dist
@@ -221,8 +221,8 @@ That produces two artefacts in `release/`:
 
 | File | What it is |
 | --- | --- |
-| `WORKOS-0.1.0-x64.exe` | NSIS installer — choose install location, creates desktop and Start-menu shortcuts |
-| `WORKOS-0.1.0-portable.exe` | Single-file build, runs with no installation |
+| `NexGPT-0.1.0-x64.exe` | NSIS installer — choose install location, creates desktop and Start-menu shortcuts |
+| `NexGPT-0.1.0-portable.exe` | Single-file build, runs with no installation |
 
 For development with hot reload, `npm run desktop:dev` starts the app against
 the Vite dev server.
@@ -261,11 +261,11 @@ packaged, every writable path moves to a per-user directory:
 
 | What | Packaged location |
 | --- | --- |
-| JSON data store | `%APPDATA%\WORKOS\data` |
-| WhatsApp paired-device session | `%APPDATA%\WORKOS\auth` |
-| Operator settings (terminal consent) | `%APPDATA%\WORKOS\config.json` |
-| Inbound message log | `%APPDATA%\WORKOS\inbound.jsonl` |
-| Optional server secrets | `%APPDATA%\WORKOS\.env` |
+| JSON data store | `%APPDATA%\NexGPT\data` |
+| WhatsApp paired-device session | `%APPDATA%\NexGPT\auth` |
+| Operator settings (terminal consent) | `%APPDATA%\NexGPT\config.json` |
+| Inbound message log | `%APPDATA%\NexGPT\inbound.jsonl` |
+| Optional server secrets | `%APPDATA%\NexGPT\.env` |
 
 Source runs keep the original locations (`data/`, `sidecar/.auth/`, …) so
 nothing is orphaned. The boot banner prints the state directory.
@@ -309,7 +309,7 @@ SUPABASE_SERVICE_ROLE_KEY=...
 
 `.env.local` is a **development-only** file. It is git-ignored and excluded
 from every packaged artefact. For a packaged install, put the server-side
-values in `%APPDATA%\WORKOS\.env` instead — see [Security](#security).
+values in `%APPDATA%\NexGPT\.env` instead — see [Security](#security).
 
 Restart `npm run dev` — Vite only reads env files at startup.
 
@@ -439,7 +439,7 @@ the single env file that is tracked, and `.gitignore` covers `.env`,
 
 **If a credential is needed at runtime, supply it — do not embed it.** A
 packaged install reads, in order: real OS environment variables, then
-`%APPDATA%\WORKOS\.env` if you create one. Nothing is bundled.
+`%APPDATA%\NexGPT\.env` if you create one. Nothing is bundled.
 
 ### What still needs doing
 

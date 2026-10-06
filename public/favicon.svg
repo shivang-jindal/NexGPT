@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="NexWork">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="NexGPT">
   <!--
-    NexWork mark. Coordinates match scripts/make-icon.mjs exactly so the favicon
+    NexGPT mark. Coordinates match scripts/make-icon.mjs exactly so the favicon
     and the desktop icon are the same artwork - one source of truth.
 
     Two grey posts joined by a bright diagonal ("nex" = a link). All geometry is

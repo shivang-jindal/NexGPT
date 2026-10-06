@@ -1,5 +1,5 @@
 /**
- * Generates the NexWork desktop app icon.
+ * Generates the NexGPT desktop app icon.
  *
  * WHY A SCRIPT RATHER THAN A COMMITTED BINARY
  * The icon is flat two-tone geometry, which is exactly the kind of thing that
@@ -187,4 +187,4 @@ const png = Buffer.concat([
 mkdirSync(join(ROOT, 'build'), { recursive: true });
 const out = join(ROOT, 'build', 'icon.png');
 writeFileSync(out, png);
-console.log(`  wrote build/icon.png (${SIZE}x${SIZE}, ${png.length} bytes) - NexWork mark`);
+console.log(`  wrote build/icon.png (${SIZE}x${SIZE}, ${png.length} bytes) - NexGPT mark`);

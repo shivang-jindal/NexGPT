@@ -2,7 +2,7 @@ import React from 'react';
 import { cn } from '@/lib/utils';
 
 /**
- * The NexWork mark.
+ * The NexGPT mark.
  *
  * Two grey posts joined by a bright diagonal — "nex", a link. Drawn inline rather
  * than loaded from a file so it stays crisp at any size and needs no asset
@@ -12,14 +12,14 @@ import { cn } from '@/lib/utils';
  * Everything is rectangular. There are deliberately no curves and no rounded
  * corners anywhere in this mark, matching the app's sharp geometry.
  */
-export interface NexWorkMarkProps extends React.SVGAttributes<SVGSVGElement> {
+export interface NexGPTMarkProps extends React.SVGAttributes<SVGSVGElement> {
   /** Rendered width/height in pixels. Height follows unless given. */
   size?: number;
   /** Show the hairline frame that the app icon carries. */
   framed?: boolean;
 }
 
-export const NexWorkMark: React.FC<NexWorkMarkProps> = ({
+export const NexGPTMark: React.FC<NexGPTMarkProps> = ({
   size = 32,
   framed = false,
   className,
@@ -30,7 +30,7 @@ export const NexWorkMark: React.FC<NexWorkMarkProps> = ({
     width={size}
     height={size}
     role="img"
-    aria-label="NexWork"
+    aria-label="NexGPT"
     className={cn('shrink-0', className)}
     {...rest}
   >
@@ -52,7 +52,7 @@ export const NexWorkMark: React.FC<NexWorkMarkProps> = ({
   </svg>
 );
 
-export interface NexWorkLogoProps {
+export interface NexGPTLogoProps {
   /** Pixel size of the mark. */
   size?: number;
   /** Hide the wordmark and render the mark alone. */
@@ -63,18 +63,18 @@ export interface NexWorkLogoProps {
 }
 
 /** Mark plus wordmark, as used in the sidebar and the mobile header. */
-export const NexWorkLogo: React.FC<NexWorkLogoProps> = ({
+export const NexGPTLogo: React.FC<NexGPTLogoProps> = ({
   size = 36,
   markOnly = false,
   tagline = 'Organize · Finish · Learn',
   className,
 }) => (
   <div className={cn('flex items-center gap-2.5', className)}>
-    <NexWorkMark size={size} />
+    <NexGPTMark size={size} />
     {markOnly ? null : (
       <div className="min-w-0 flex-1">
         <p className="font-display text-sm font-bold tracking-tight text-ink-950">
-          NexWork
+          NexGPT
         </p>
         <p className="truncate text-[11px] text-ink-500">{tagline}</p>
       </div>

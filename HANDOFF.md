@@ -7,7 +7,7 @@ render with no console errors.
 
 ## Desktop app
 
-WORKOS is now a real Windows application, not a website. `npm run dist` produces
+NexGPT is now a real Windows application, not a website. `npm run dist` produces
 an NSIS installer and a portable single-file build in `release/` (~86 MB each).
 
 **The abandoned Tauri scaffold was deleted.** It had no `build.rs`, no
@@ -28,11 +28,11 @@ repeats them:
    the child, so the script path pointing into the archive is fine.
 
 `app.asar` is read-only, so all writable state (data, WhatsApp session,
-operator settings) moves to `%APPDATA%\WORKOS` when packaged. Source runs keep
+operator settings) moves to `%APPDATA%\NexGPT` when packaged. Source runs keep
 the original locations so nothing is orphaned.
 
 **Verified:** the packaged app launches, its backend comes up in ~8s, every
-route returns 200, and `dataDir` resolves to `%APPDATA%\WORKOS\data`.
+route returns 200, and `dataDir` resolves to `%APPDATA%\NexGPT\data`.
 
 ## Credential handling
 
@@ -53,7 +53,7 @@ passes. The first JWT test *failed* at first because the regex demanded a
 pattern until it stops matching is the failure mode to watch for.
 
 Packaged installs read server secrets from OS environment variables or
-`%APPDATA%\WORKOS\.env`. Nothing is bundled. See README-WHOLESALER.md
+`%APPDATA%\NexGPT\.env`. Nothing is bundled. See README-WHOLESALER.md
 → Security for the full variable classification.
 
 ## Aesthetics notes
@@ -231,7 +231,7 @@ equals the viewport. Over-wide content inside a scroll container is correct.
 | --- | --- |
 | `electron/main.cjs` | Desktop main process: spawns the backend, waits for health, opens the window |
 | `electron/preload.cjs` | Sandboxed, read-only bridge (`contextIsolation` on, `nodeIntegration` off) |
-| `sidecar/paths.cjs` | Resolves writable paths — project dir in dev, `%APPDATA%\WORKOS` when packaged |
+| `sidecar/paths.cjs` | Resolves writable paths — project dir in dev, `%APPDATA%\NexGPT` when packaged |
 | `scripts/guard-env.mjs` | Build-time guard: refuses secret-shaped names/values in `VITE_` vars |
 | `scripts/scan-dist-secrets.mjs` | Post-build scan of `dist/` for key material |
 | `scripts/verify-package.mjs` | Post-package scan of `release/` for env files, sessions, operator state |

@@ -73,7 +73,7 @@ import {
   OutOfStockPromptsPage,
 } from './modules';
 import { useWholesalerPersistence } from './store/workosStore';
-import { NexWorkLogo, NexWorkMark } from './shared/components/brand/NexWorkLogo';
+import { NexGPTLogo, NexGPTMark } from './shared/components/brand/NexGPTLogo';
 import { GeminiSidebar } from './shared/components/ai/GeminiSidebar';
 import { GuidePage } from './modules/guide/GuidePage';
 import { SettingsPage } from './modules/settings/SettingsPage';
@@ -226,7 +226,7 @@ const Brand: React.FC = () => (
       aria-hidden
       className="pointer-events-none absolute -right-8 -top-10 h-24 w-24 rounded-full bg-brand-500/10 blur-2xl"
     />
-    <NexWorkLogo size={36} />
+    <NexGPTLogo size={36} />
   </div>
 );
 
@@ -282,8 +282,8 @@ const MobileHeader: React.FC = () => {
     <header className="sticky top-0 z-20 border-b border-white/10 bg-[#0a0b0d]/85 backdrop-blur-md md:hidden">
       <div className="flex items-center justify-between px-4 py-3">
         <Link to="/capture" className="flex items-center gap-2">
-          <NexWorkMark size={30} />
-          <span className="font-display font-bold text-ink-900">NexWork</span>
+          <NexGPTMark size={30} />
+          <span className="font-display font-bold text-ink-900">NexGPT</span>
         </Link>
         <Button size="sm" onClick={() => setCaptureOpen(true)}>
           Capture

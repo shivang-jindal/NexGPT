@@ -48,7 +48,7 @@ export function isFreeModel(model: string): model is FreeGeminiModel {
 export class PaidModelError extends Error {
   constructor(model: string) {
     super(
-      `"${model}" is not on the Gemini free allow-list. NexWork only uses free-tier models so it never incurs a bill. Pick one of: ${FREE_GEMINI_MODELS.join(', ')}.`,
+      `"${model}" is not on the Gemini free allow-list. NexGPT only uses free-tier models so it never incurs a bill. Pick one of: ${FREE_GEMINI_MODELS.join(', ')}.`,
     );
     this.name = 'PaidModelError';
   }
@@ -63,7 +63,7 @@ export interface GeminiKey {
   label: string;
   apiKey: string;
   /**
-   * Which provider this key belongs to. Absent on keys saved before NexWork
+   * Which provider this key belongs to. Absent on keys saved before NexGPT
    * supported multiple providers; those are Gemini keys and are backfilled on
    * load, never dropped.
    */

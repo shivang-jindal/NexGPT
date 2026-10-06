@@ -28,7 +28,7 @@ const WEB_CLIENTS: WebClient[] = [
     blurb: 'Free tier, generous context. Good generalist for message framing.',
     requiresAuth: true,
     notes: [
-      'Sign in once in your browser; NexWork does not store credentials.',
+      'Sign in once in your browser; NexGPT does not store credentials.',
       'Paste extracted context to draft replies.',
     ],
   },
@@ -101,7 +101,7 @@ export const AIWebClientsPage: React.FC = () => {
         eyebrow="AI Assist"
         eyebrowIcon={<Globe className="h-3.5 w-3.5" />}
         title="Web clients"
-        description="Browser-based AI front-ends you already have access to. NexWork opens them in your own browser so your existing login applies."
+        description="Browser-based AI front-ends you already have access to. NexGPT opens them in your own browser so your existing login applies."
       />
 
       <div className="grid gap-4 sm:grid-cols-2">

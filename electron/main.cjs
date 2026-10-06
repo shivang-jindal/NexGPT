@@ -84,6 +84,9 @@ function startBackend() {
       // Tells the backend it is packaged, which moves every writable path out
       // of the read-only app.asar and into the user's profile directory.
       WORKOS_PACKAGED: app.isPackaged ? '1' : '0',
+      // The authoritative writable root. Electron already resolved it, so the
+      // backend uses this rather than guessing a folder name of its own.
+      WORKOS_USER_DATA: app.getPath('userData'),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -164,7 +167,7 @@ async function createWindow() {
     minHeight: 620,
     show: false,
     backgroundColor: '#08090b', // matches the app's base colour, so there is no white flash
-    title: 'NexWork',
+    title: 'NexGPT',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -203,7 +206,7 @@ async function createWindow() {
     // and can show the operator exactly what is missing.
     dialog.showErrorBox(
       'Backend did not start',
-      `NexWork could not reach its local backend at ${BACKEND_URL} within ` +
+      `NexGPT could not reach its local backend at ${BACKEND_URL} within ` +
         `${BOOT_TIMEOUT_MS / 1000} seconds.\n\n` +
         'The window will still open, but storage, WhatsApp and the terminal ' +
         'need that service. Check the terminal output for the reason.',

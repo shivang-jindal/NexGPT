@@ -1,4 +1,4 @@
-# NexWork â€” Full Project Report
+# NexGPT â€” Full Project Report
 
 **Scope:** everything done from the beginning of this project to now, what changed,
 how it was verified, and what remains open.
@@ -112,7 +112,7 @@ Three scripts wired into `npm run build` / `npm run dist`. Each was verified by
 - **~35 icon buttons** sized from their icon rather than a scale â€” the real cause of
   "large here, small there". Added a square icon scale, pinned the ladder to 28/34/40
 
-### Phase 8 â€” NexWork rebrand, sharp edges, multi-provider
+### Phase 8 â€” NexGPT rebrand, sharp edges, multi-provider
 - **Sharp edges:** one change â€” the whole `borderRadius` scale resolves to `0`. That
   squared **274 call sites at once** with no `!important`. Verified: 0 elements with a
   non-zero radius
@@ -265,7 +265,7 @@ git push -u origin main
 
 Found while launching the freshly packaged app on this machine.
 
-**Symptom.** `release\win-unpacked\NexWork.exe` refuses to start:
+**Symptom.** `release\win-unpacked\NexGPT.exe` refuses to start:
 
 ```
 Start-Process : This command cannot be run due to the error:
@@ -276,7 +276,7 @@ An Application Control policy has blocked this file.
 `Microsoft-Windows-CodeIntegrity/Operational`:
 
 > Code Integrity determined that a process attempted to load
-> `...\release\win-unpacked\NexWork.exe` that did not meet the **Enterprise
+> `...\release\win-unpacked\NexGPT.exe` that did not meet the **Enterprise
 > signing level** requirements. (Policy ID `{0283ac0f-fff1-49ae-ada1-8a933130cad6}`)
 
 That policy is present at
@@ -296,8 +296,8 @@ a Mark of the Web (`:$DATA` alternate stream) because it was produced locally.
 directory and launches cleanly â€” 4 processes (main, renderer, GPU, utility):
 
 ```
-release\NexWork-0.1.0-portable.exe   -> RUNNING, window opens, backend healthy
-release\win-unpacked\NexWork.exe     -> BLOCKED by policy {0283ac0f-...}
+release\NexGPT-0.1.0-portable.exe   -> RUNNING, window opens, backend healthy
+release\win-unpacked\NexGPT.exe     -> BLOCKED by policy {0283ac0f-...}
 ```
 
 **Options, in the order I would try them:**

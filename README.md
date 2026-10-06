@@ -1,4 +1,4 @@
-# NexWork
+# NexGPT
 
 A desktop application for a textile wholesaler: WhatsApp messaging, inventory,
 projects, screenshot intelligence and an AI assistant — packaged as a single
@@ -24,8 +24,8 @@ Open <http://127.0.0.1:3199> to use the built UI without Electron.
 ## Build a distributable app
 
 ```bash
-npm run dist         # NSIS installer  -> release/NexWork Setup <version>.exe
-npm run dist:dir     # unpacked app    -> release/win-unpacked/NexWork.exe
+npm run dist         # NSIS installer  -> release/NexGPT Setup <version>.exe
+npm run dist:dir     # unpacked app    -> release/win-unpacked/NexGPT.exe
 ```
 
 `npm run dist` runs the icon generator, the production build and the packaging
