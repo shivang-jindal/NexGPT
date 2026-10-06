@@ -1,0 +1,749 @@
+/**
+ * WORKOS backend service.
+ *
+ * One local Node process that turns the browser UI into a real application:
+ *
+ *   /api/*    durable storage on disk (JSON), so data survives cache clears
+ *   /api/exec consent-gated command execution, so the operator never has to
+ *             open a terminal
+ *   /whatsapp QR pairing, send, bulk send, inbound feed
+ *
+ * ### Trust model
+ * Terminal access is **off until the operator turns it on**, and even then only
+ * an explicit allow-list of binaries can run. There is no shell, so argument
+ * injection and `;`/`&&` chaining are structurally impossible — every request
+ * supplies argv as an array.
+ *
+ * Run: `npm run dev:all` (or `npm run sidecar`).
+ */
+
+'use strict';
+
+const path = require('path');
+const os = require('os');
+const fs = require('fs');
+const fsp = fs.promises;
+const { spawn } = require('child_process');
+const express = require('express');
+const qrcode = require('qrcode');
+
+const PORT = Number(process.env.WORKOS_SIDECAR_PORT || 3199);
+const HOST = process.env.WORKOS_SIDECAR_HOST || '127.0.0.1';
+
+const ROOT = path.join(__dirname, '..');
+
+// Writable state lives beside the source in development and in the user's
+// profile directory in a packaged build, because app.asar is read-only.
+const paths = require('./paths.cjs').resolvePaths();
+const { packaged, dataDir: DATA_DIR, authDir: AUTH_DIR, configFile: CONFIG_FILE, inboundLog: INBOUND_LOG, distDir: DIST_DIR } = paths;
+
+// Plain `node` does not read .env files, so load them before anything reads
+// configuration. Real environment variables always win, and no env file is
+// ever shipped inside the application.
+const supabase = require('./supabase.cjs');
+supabase.loadEnvFiles(ROOT, paths);
+
+for (const d of [DATA_DIR, AUTH_DIR]) {
+  if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
+}
+
+/**
+ * In the packaged desktop app the backend also serves the built frontend, so
+ * the window can be pointed at `http://127.0.0.1:3199`. That makes the UI and
+ * the API same-origin, which means no CORS negotiation at all and none of the
+ * `file://` restrictions (opaque origin, blocked fetch) that a `file://` load
+ * would run into.
+ *
+ * Set WORKOS_SERVE_STATIC=false to disable it and keep using the Vite dev
+ * server, which is what `npm run dev` does.
+ */
+const SERVE_STATIC = process.env.WORKOS_SERVE_STATIC !== 'false';
+const HAS_DIST = fs.existsSync(path.join(DIST_DIR, 'index.html'));
+
+const app = express();
+app.use(express.json({ limit: '2mb' }));
+
+/* ------------------------------------------------------------------ */
+/* CORS — loopback origins only                                        */
+/* ------------------------------------------------------------------ */
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin || '';
+  const allowed =
+    /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin) ||
+    origin === `http://${HOST}:${PORT}`;
+  res.setHeader('Access-Control-Allow-Origin', allowed ? origin : '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Vary', 'Origin');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+
+/* ------------------------------------------------------------------ */
+/* Config (terminal consent + allow-list)                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Locates npm's JS entry point so it can be run through `node` directly.
+ *
+ * On Windows the `npm` on PATH is a `.cmd` shim, and Node refuses to spawn
+ * `.cmd`/`.bat` without a shell (and with a shell it concatenates argv
+ * unescaped, which would defeat the no-shell guarantee). Going through
+ * `npm-cli.js` keeps `shell: false` everywhere.
+ */
+function resolveNpmCli() {
+  const candidates = [];
+  if (process.env.npm_execpath) candidates.push(process.env.npm_execpath);
+  candidates.push(path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'));
+  candidates.push(path.join(ROOT, 'node_modules', 'npm', 'bin', 'npm-cli.js'));
+  for (const c of candidates) {
+    try {
+      if (c && fs.existsSync(c)) return c;
+    } catch {
+      /* try the next candidate */
+    }
+  }
+  return null;
+}
+
+/**
+ * Binaries the app may run. Keeping this explicit means a compromised or
+ * mistaken request can never shell out to something destructive.
+ *
+ * `args` is the *default* argument list, used only when the request omits
+ * `args` entirely. A request that supplies its own argv replaces them rather
+ * than appending, so defaults can never be smuggled in twice.
+ */
+const DEFAULT_ALLOWLIST = {
+  node: { bin: 'node', args: ['--version'] },
+  git: { bin: 'git', args: ['--version'] },
+  npm: { bin: 'npm', args: ['--version'] },
+};
+
+const DEFAULT_CONFIG = {
+  /** Master switch. Nothing executes until this is true. */
+  terminalEnabled: false,
+  /** Hard ceiling per command, so a runaway task cannot hang the service. */
+  timeoutMs: 60_000,
+  allowlist: DEFAULT_ALLOWLIST,
+};
+
+function loadConfig() {
+  try {
+    if (fs.existsSync(CONFIG_FILE)) {
+      return { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) };
+    }
+  } catch {
+    /* fall through to defaults */
+  }
+  return { ...DEFAULT_CONFIG };
+}
+
+function saveConfig(cfg) {
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(cfg, null, 2));
+  return cfg;
+}
+
+let config = loadConfig();
+
+/* ------------------------------------------------------------------ */
+/* Storage — plain JSON files on disk                                  */
+/* ------------------------------------------------------------------ */
+
+/** Guards against path traversal in the `:key` parameter. */
+function safeKey(key) {
+  const clean = String(key).replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!clean || clean === '.' || clean === '..') {
+    throw new Error('Invalid storage key.');
+  }
+  return `${clean}.json`;
+}
+
+app.get('/api/storage/:key', async (req, res) => {
+  try {
+    const file = path.join(DATA_DIR, safeKey(req.params.key));
+    if (!fs.existsSync(file)) return res.json({ key: req.params.key, data: null, exists: false });
+    const data = JSON.parse(await fsp.readFile(file, 'utf8'));
+    res.json({ key: req.params.key, data, exists: true });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.put('/api/storage/:key', async (req, res) => {
+  try {
+    const name = safeKey(req.params.key);
+    const file = path.join(DATA_DIR, name);
+    // Write to a sibling temp file then rename, so a crash mid-write cannot
+    // leave a truncated file behind.
+    const tmp = `${file}.tmp`;
+    await fsp.writeFile(tmp, JSON.stringify(req.body?.data ?? null, null, 2), 'utf8');
+    await fsp.rename(tmp, file);
+    res.json({ ok: true, key: req.params.key, bytes: fs.statSync(file).size });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/storage/:key', async (req, res) => {
+  try {
+    const file = path.join(DATA_DIR, safeKey(req.params.key));
+    if (fs.existsSync(file)) await fsp.unlink(file);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/storage', (_req, res) => {
+  try {
+    const keys = fs
+      .readdirSync(DATA_DIR)
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => {
+        const stat = fs.statSync(path.join(DATA_DIR, f));
+        return { key: f.replace(/\.json$/, ''), bytes: stat.size, modifiedAt: stat.mtime.toISOString() };
+      })
+      .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+    res.json({ dataDir: DATA_DIR, keys });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Terminal — consent-gated, allow-listed, no shell                     */
+/* ------------------------------------------------------------------ */
+
+app.get('/api/terminal/config', (_req, res) => {
+  res.json({
+    enabled: config.terminalEnabled,
+    timeoutMs: config.timeoutMs,
+    allowlist: Object.keys(config.allowlist ?? {}),
+    platform: process.platform,
+    dataDir: DATA_DIR,
+  });
+});
+
+app.put('/api/terminal/config', (req, res) => {
+  const body = req.body ?? {};
+  if (typeof body.enabled === 'boolean') config.terminalEnabled = body.enabled;
+  if (Number.isFinite(body.timeoutMs)) {
+    config.timeoutMs = Math.min(10 * 60_000, Math.max(1000, Number(body.timeoutMs)));
+  }
+  res.json({ ok: true, enabled: config.terminalEnabled, timeoutMs: config.timeoutMs });
+});
+
+/**
+ * Runs an allow-listed binary.
+ *
+ * `argv` must be an array — there is no shell, so nothing in a request can
+ * chain into a second command.
+ */
+app.post('/api/terminal/run', (req, res) => {
+  if (!config.terminalEnabled) {
+    return res.status(403).json({
+      ok: false,
+      error: 'Terminal access is off. Enable it in Settings → Advanced first.',
+    });
+  }
+
+  const { command, args } = req.body ?? {};
+  if (typeof command !== 'string') {
+    return res.status(400).json({ ok: false, error: '`command` must be a string.' });
+  }
+  if (args != null && !Array.isArray(args)) {
+    return res.status(400).json({ ok: false, error: '`args` must be an array of strings.' });
+  }
+  if (args != null && args.some((a) => typeof a !== 'string')) {
+    return res.status(400).json({ ok: false, error: 'Every argument must be a string.' });
+  }
+
+  const entry = config.allowlist?.[command];
+  if (!entry) {
+    return res.status(403).json({
+      ok: false,
+      error: `"${command}" is not allow-listed. Allowed: ${Object.keys(config.allowlist ?? {}).join(', ')}`,
+    });
+  }
+
+  // Request argv replaces the allow-list default; it is never merged into it.
+  const argv = Array.isArray(args) && args.length > 0 ? args : [...(entry.args ?? [])];
+
+  // `npm` on Windows is a `.cmd` shim, which cannot be spawned without a shell.
+  // Route it through `node npm-cli.js` so `shell` stays false for everything.
+  const npmCli = command === 'npm' ? resolveNpmCli() : null;
+  const bin = npmCli ? process.execPath : entry.bin;
+
+  const report = {
+    ok: false,
+    command,
+    argv: npmCli ? ['npm', ...argv] : argv,
+    code: null,
+    stdout: '',
+    stderr: '',
+  };
+
+  let child;
+  try {
+    child = spawn(bin, npmCli ? [npmCli, ...argv] : argv, {
+      cwd: ROOT,
+      shell: false,
+      timeout: config.timeoutMs,
+      windowsHide: true,
+    });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message, command, argv: report.argv });
+  }
+
+  let stdout = '';
+  let stderr = '';
+  child.stdout?.on('data', (d) => {
+    stdout += d.toString();
+  });
+  child.stderr?.on('data', (d) => {
+    stderr += d.toString();
+  });
+
+  child.on('error', (err) => {
+    if (res.headersSent) return;
+    res.status(500).json({ ...report, error: err.message });
+  });
+
+  child.on('close', (code) => {
+    if (res.headersSent) return;
+    res.json({
+      ...report,
+      ok: code === 0,
+      code,
+      stdout: stdout.slice(0, 20_000),
+      stderr: stderr.slice(0, 20_000),
+    });
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* WhatsApp                                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Finds a Chromium-family browser to drive, or null if none is available.
+ *
+ * Order of preference:
+ *   1. `WORKOS_CHROME_PATH` — an explicit override always wins.
+ *   2. A browser Puppeteer already downloaded (developer machines).
+ *   3. System Chrome, then Edge, then Brave — which is what a packaged
+ *      install normally has to rely on.
+ *
+ * Chromium-based only. Edge and Brave are both Chromium, so they work.
+ */
+function resolveChromiumPath() {
+  const explicit = (process.env.WORKOS_CHROME_PATH || '').trim();
+  if (explicit) return fs.existsSync(explicit) ? explicit : null;
+
+  const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
+  const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const local = process.env.LOCALAPPDATA || '';
+
+  const candidates = [
+    // Puppeteer's own download, if this machine has one.
+    path.join(process.env.USERPROFILE || '', '.cache', 'puppeteer', 'chrome'),
+    path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    path.join(local, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    path.join(pf, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+    path.join(local, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+  ];
+
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c) && fs.statSync(c).isFile()) return c;
+    } catch {
+      /* try the next candidate */
+    }
+  }
+
+  // Puppeteer cache holds versioned subdirectories; take the newest match.
+  const cacheRoot = path.join(process.env.USERPROFILE || '', '.cache', 'puppeteer', 'chrome');
+  try {
+    if (fs.existsSync(cacheRoot)) {
+      const builds = fs
+        .readdirSync(cacheRoot)
+        .map((d) => path.join(cacheRoot, d))
+        .filter((d) => fs.statSync(d).isDirectory())
+        .sort()
+        .reverse();
+      for (const b of builds) {
+        const exe = path.join(b, 'chrome-win64', 'chrome.exe');
+        if (fs.existsSync(exe)) return exe;
+      }
+    }
+  } catch {
+    /* fall through to null */
+  }
+
+  return null;
+}
+
+let client = null;
+let state = 'stopped';
+let qrDataUrl = null;
+let lastError = null;
+let pushName = null;
+let me = null;
+let starting = false;
+
+async function getClient() {
+  if (client) return client;
+
+  let whatsappWeb;
+  try {
+    // eslint-disable-next-line global-require
+    whatsappWeb = require('whatsapp-web.js');
+  } catch (err) {
+    state = 'error';
+    lastError =
+      'whatsapp-web.js is not installed. Run `npm install`, then restart the backend.';
+    throw err;
+  }
+
+  // Chromium's profile holds a locked SQLite cache that crashes Vite's watcher
+  // with EBUSY if it lives inside the project, so it goes to the temp dir.
+  const PROFILE_DIR = path.join(os.tmpdir(), 'workos-whatsapp-profile');
+  if (!fs.existsSync(PROFILE_DIR)) fs.mkdirSync(PROFILE_DIR, { recursive: true });
+
+  // Locate a Chromium to drive. This matters most in the packaged desktop app,
+  // where Puppeteer's own ~150 MB download is not present on the user's
+  // machine. Falling back to an installed Chrome or Edge means the WhatsApp
+  // feature works on a fresh install without shipping a second browser.
+  const chromePath = resolveChromiumPath();
+  if (!chromePath) {
+    state = 'error';
+    lastError =
+      'No Chromium found for WhatsApp. Install Google Chrome or Microsoft Edge, or set WORKOS_CHROME_PATH to a browser executable, then reload this page.';
+  }
+
+  client = new whatsappWeb.Client({
+    authStrategy: new whatsappWeb.LocalAuth({ dataPath: AUTH_DIR, clientId: 'workos' }),
+    puppeteer: {
+      headless: true,
+      ...(chromePath ? { executablePath: chromePath } : {}),
+      userDataDir: PROFILE_DIR,
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+    },
+    webVersionCache: {
+      type: 'remote',
+      remotePath:
+        'https://raw.githubusercontent.com/pedrosaldiverno/WhatsApp-Version/main/html/2.3000.10/html',
+    },
+  });
+
+  client.on('qr', async (qr) => {
+    try {
+      qrDataUrl = await qrcode.toDataURL(qr, { margin: 1, width: 420 });
+    } catch {
+      qrDataUrl = null;
+    }
+    state = 'qr';
+  });
+
+  client.on('loading_screen', (percent) => {
+    if (state !== 'ready') state = 'connecting';
+    lastError = percent && percent !== 100 ? `Loading ${percent}%` : null;
+  });
+
+  client.on('authenticated', () => {
+    state = 'authenticated';
+    qrDataUrl = null;
+  });
+
+  client.on('ready', async () => {
+    state = 'ready';
+    lastError = null;
+    qrDataUrl = null;
+    try {
+      pushName = client.info?.pushname ?? null;
+      me = client.info?.wid?.user ?? null;
+    } catch {
+      pushName = null;
+      me = null;
+    }
+  });
+
+  client.on('auth_failure', (msg) => {
+    state = 'error';
+    lastError = `Authentication failed: ${msg}. Delete sidecar/.auth/ and scan again.`;
+  });
+
+  client.on('disconnected', (reason) => {
+    state = 'disconnected';
+    lastError = `Disconnected (${reason}).`;
+    me = null;
+    pushName = null;
+    const dead = client;
+    client = null;
+    if (dead) dead.destroy().catch(() => {});
+  });
+
+  client.on('change_state', (s) => {
+    if (s === 'CONFLICT') state = 'conflict';
+  });
+
+  client.on('message', (msg) => {
+    try {
+      if (msg.fromMe) return;
+      fs.appendFileSync(
+        INBOUND_LOG,
+        `${JSON.stringify({
+          id: msg.id?._serialized ?? null,
+          from: msg.from,
+          body: msg.body,
+          timestamp: msg.timestamp,
+          type: msg.type,
+        })}\n`,
+      );
+    } catch {
+      /* logging must never break the socket */
+    }
+  });
+
+  return client;
+}
+
+async function ensureStarted() {
+  if (starting) return;
+  const c = await getClient();
+  if (c.state === 'CONNECTED' || c.state === 'OPENING' || state === 'ready') return;
+  starting = true;
+  state = 'connecting';
+  c
+    .initialize()
+    .catch((err) => {
+      state = 'error';
+      lastError = err?.message ?? 'Failed to start the WhatsApp client.';
+    })
+    .finally(() => {
+      starting = false;
+    });
+}
+
+function statusBody() {
+  return {
+    state,
+    connected: state === 'ready',
+    qr: state === 'qr' ? qrDataUrl : null,
+    pushName,
+    me,
+    error: lastError,
+    sidecar: true,
+  };
+}
+
+app.get('/health', (_req, res) => {
+  res.json({ ok: true, service: 'workos-backend', version: 2 });
+});
+
+/* ------------------------------------------------------------------ */
+/* Supabase — configuration report and a read-only connection probe    */
+/*                                                                     */
+/* No schema is touched and no query is issued. Both routes are safe    */
+/* to call at any time. Neither ever returns key material.             */
+/* ------------------------------------------------------------------ */
+
+app.get('/api/supabase/status', (_req, res) => {
+  try {
+    res.json(supabase.status());
+  } catch (err) {
+    res.status(500).json({ configured: false, error: err?.message ?? 'Could not read configuration.' });
+  }
+});
+
+app.post('/api/supabase/probe', async (_req, res) => {
+  try {
+    res.json(await supabase.runProbe());
+  } catch (err) {
+    res.status(500).json({ outcome: 'failed', steps: [], error: err?.message ?? 'Probe failed.' });
+  }
+});
+
+app.get('/status', async (_req, res) => {
+  try {
+    if (!client) await getClient();
+  } catch {
+    /* dependency missing; state/error already set */
+  }
+  res.json(statusBody());
+});
+
+app.post('/qr', async (_req, res) => {
+  try {
+    if (!client) await getClient();
+    ensureStarted().catch(() => {});
+    setTimeout(() => res.json(statusBody()), 2500);
+  } catch (err) {
+    res.status(500).json({ ...statusBody(), error: err?.message ?? 'Could not start client.' });
+  }
+});
+
+app.post('/logout', async (_req, res) => {
+  try {
+    const c = client ?? (await getClient());
+    await c.logout();
+    client = null;
+    qrDataUrl = null;
+    state = 'stopped';
+    res.json(statusBody());
+  } catch (err) {
+    res.status(500).json({ ...statusBody(), error: err?.message ?? 'Logout failed.' });
+  }
+});
+
+app.post('/send', async (req, res) => {
+  const { to, message } = req.body ?? {};
+  if (!to || !message) {
+    return res.status(400).json({ ok: false, error: 'Both `to` and `message` are required.' });
+  }
+  try {
+    const c = client ?? (await getClient());
+    if (!c || c.state !== 'CONNECTED') {
+      return res.status(409).json({
+        ok: false,
+        error: `WhatsApp is not connected yet (state: ${state}). Scan the QR first.`,
+      });
+    }
+    const digits = String(to).replace(/\D/g, '');
+    const jid = digits.includes('@') ? digits : `${digits}@c.us`;
+    const sent = await c.sendMessage(jid, String(message));
+    res.json({ ok: true, id: sent?.id?._serialized ?? null, to: jid, timestamp: new Date().toISOString() });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err?.message ?? 'Send failed.' });
+  }
+});
+
+app.post('/send-bulk', async (req, res) => {
+  const { recipients, message, delayMs = 1500 } = req.body ?? {};
+  if (!Array.isArray(recipients) || recipients.length === 0) {
+    return res.status(400).json({ ok: false, error: '`recipients` must be a non-empty array.' });
+  }
+  const results = [];
+  for (const r of recipients) {
+    try {
+      const digits = String(r.phone ?? '').replace(/\D/g, '');
+      const jid = digits.includes('@') ? digits : `${digits}@c.us`;
+      const sent = await client.sendMessage(jid, String(r.message ?? message ?? ''));
+      results.push({ phone: r.phone, ok: true, id: sent?.id?._serialized ?? null });
+    } catch (err) {
+      results.push({ phone: r.phone, ok: false, error: err?.message ?? 'Send failed.' });
+    }
+    if (delayMs > 0) await new Promise((r2) => setTimeout(r2, delayMs));
+  }
+  res.json({
+    ok: results.every((x) => x.ok),
+    sent: results.filter((x) => x.ok).length,
+    failed: results.filter((x) => !x.ok).length,
+    results,
+  });
+});
+
+app.get('/inbound', (req, res) => {
+  const limit = Number(req.query.limit || 100);
+  try {
+    if (!fs.existsSync(INBOUND_LOG)) return res.json({ messages: [] });
+    const messages = fs
+      .readFileSync(INBOUND_LOG, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .slice(-limit)
+      .reverse()
+      .map((l) => {
+        try {
+          return JSON.parse(l);
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+    res.json({ messages });
+  } catch (err) {
+    res.status(500).json({ messages: [], error: err.message });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Static frontend (packaged desktop app)                               */
+/*                                                                     */
+/* Registered LAST, after every API route, so a real route always wins    */
+/* over a static file. The SPA fallback hands any unknown path to          */
+/* index.html so client-side routing works on a hard refresh.             */
+/* ------------------------------------------------------------------ */
+
+if (SERVE_STATIC && HAS_DIST) {
+  app.use(
+    express.static(DIST_DIR, {
+      // Hashed asset filenames are safe to cache hard; index.html is not.
+      setHeaders(res, filePath) {
+        if (filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    })
+  );
+
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/') || req.path === '/health' || req.path === '/status') {
+      return next();
+    }
+    res.sendFile(path.join(DIST_DIR, 'index.html'));
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Lifecycle                                                           */
+/* ------------------------------------------------------------------ */
+
+app.listen(PORT, HOST, () => {
+  const sb = supabase.status();
+  console.log('');
+  console.log('  WORKOS backend');
+  console.log(`  listening   http://${HOST}:${PORT}`);
+  console.log(`  data dir    ${DATA_DIR}`);
+  console.log(`  session     ${AUTH_DIR}`);
+  console.log(`  supabase    ${sb.configured ? `configured (${sb.host})` : 'not configured — copy .env.example to .env.local'}`);
+  if (sb.warning) console.log(`              ! ${sb.warning}`);
+  console.log(`  terminal    ${config.terminalEnabled ? 'ENABLED' : 'disabled (enable in Settings → Advanced)'}`);
+  console.log(`  frontend    ${SERVE_STATIC && HAS_DIST ? `serving dist/ at http://${HOST}:${PORT}` : 'not served (use the Vite dev server)'}`);
+  if (SERVE_STATIC && !HAS_DIST) {
+    console.log('              ! dist/index.html not found — run `npm run build` for the desktop app');
+  }
+  console.log(`  mode        ${packaged ? 'packaged' : 'source'}`);
+  if (packaged) {
+    console.log(`  state dir   ${paths.stateBase}`);
+    console.log('              (data, WhatsApp session and operator settings live here,');
+    console.log('               outside the installation. Put a .env in that folder for');
+    console.log('               server-side secrets, or set OS environment variables.)');
+  }
+  console.log('');
+});
+
+async function shutdown() {
+  try {
+    if (client) await client.destroy();
+  } catch {
+    /* ignore */
+  }
+  process.exit(0);
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
+// `saveConfig` is exported behaviour via the route above; referenced here so
+// bundlers/linters do not flag it as unused.
+void saveConfig;

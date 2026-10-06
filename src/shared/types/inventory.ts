@@ -1,0 +1,88 @@
+export type InventoryUnit = 'pcs' | 'meters' | 'rolls' | 'kg' | 'dozen' | 'set' | 'box';
+
+export interface StockItemVariant {
+  id: string;
+  name: string;
+  sku?: string;
+  qty: number;
+  costPrice?: number;
+  sellingPrice?: number;
+  barcode?: string;
+  notes?: string;
+}
+
+export interface StockSetComponent {
+  id: string;
+  name: string;
+  qtyPerSet: number;
+  unit: InventoryUnit;
+  linkedStockItemId?: string;
+}
+
+export interface StockItem {
+  id: string;
+  name: string;
+  code?: string;
+  category: string;
+  type: 'single' | 'set';
+  unit: InventoryUnit;
+  qty: number;
+  minQty: number;
+  maxQty?: number;
+  costPrice?: number;
+  sellingPrice?: number;
+  mrp?: number;
+  hsnCode?: string;
+  location?: string;
+  tags: string[];
+  variants?: StockItemVariant[];
+  components?: StockSetComponent[];
+  active: boolean;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StockChangeAction =
+  | 'create'
+  | 'update'
+  | 'adjust'
+  | 'in'
+  | 'out'
+  | 'transfer'
+  | 'delete'
+  | 'reset'
+  | 'reorder_flag';
+
+export type StockChangeField =
+  | 'qty'
+  | 'name'
+  | 'price'
+  | 'minQty'
+  | 'unit'
+  | 'category'
+  | 'active'
+  | 'variant'
+  | 'other';
+
+export interface StockChangeLog {
+  id: string;
+  stockItemId: string;
+  stockItemName: string;
+  action: StockChangeAction;
+  field: StockChangeField;
+  oldValue: string | null;
+  newValue: string | null;
+  delta: number;
+  reason?: string;
+  changedBy: string;
+  source:
+    | 'manual'
+    | 'auto_deduction'
+    | 'import'
+    | 'bulk_edit'
+    | 'whatsapp_auto_reply'
+    | 'system';
+  meta?: Record<string, any>;
+  createdAt: string;
+}
