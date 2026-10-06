@@ -1,5 +1,5 @@
 {
-    "name":  "workos",
+    "name":  "nexwork",
     "version":  "0.1.0",
     "private":  true,
     "description":  "WORKOS â€” textile wholesaler, WhatsApp and project workspace",
@@ -107,7 +107,7 @@
                                              }
                                          ],
                               "icon":  "build/icon.png",
-                              "artifactName":  "WORKOS-${version}-${arch}.${ext}"
+                              "artifactName":  "${productName}-${version}-${arch}.${ext}"
                           },
                   "nsis":  {
                                "oneClick":  false,
@@ -118,7 +118,7 @@
                                "shortcutName":  "WORKOS"
                            },
                   "portable":  {
-                                   "artifactName":  "WORKOS-${version}-portable.exe"
+                                   "artifactName":  "${productName}-${version}-portable.exe"
                                },
                   "compression":  "maximum",
                   "npmRebuild":  false
