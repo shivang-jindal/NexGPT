@@ -125,3 +125,27 @@ jobs:
       # is easy to write as a test that quietly mutates nothing.
       - name: Prove the rule validator rejects broken rules
         run: node scripts/test-validator.mjs
+
+  sync-policy:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # The instruction this guards is that the AI provider key pool is never
+      # uploaded. `syncPolicy.ts` decides that, and these tests compile and
+      # exercise it directly - no Firebase, no browser, no network.
+      #
+      # Runs as its own job because it is a security property rather than a
+      # functional one: a failure here means credentials were about to leave the
+      # machine, which should not be buried among unrelated assertions.
+      - name: Sync policy security tests
+        run: npm run test:sync:policy

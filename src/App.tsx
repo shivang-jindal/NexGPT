@@ -77,6 +77,9 @@ import { NexGPTLogo, NexGPTMark } from './shared/components/brand/NexGPTLogo';
 import { GeminiSidebar } from './shared/components/ai/GeminiSidebar';
 import { GuidePage } from './modules/guide/GuidePage';
 import { SettingsPage } from './modules/settings/SettingsPage';
+import { useAuth, AuthProvider } from './modules/auth/authContext';
+import { useCloudSync } from './modules/auth/useCloudSync';
+import SignInScreen, { AuthBootScreen } from './modules/auth/SignInScreen';
 
 /* ------------------------------------------------------------------ */
 /* Navigation model                                                    */
@@ -588,13 +591,41 @@ const ProjectsIndex: React.FC = () => {
 /* Shell                                                               */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Runs the Firestore sync hook.
+ *
+ * A separate component because `Shell` returns early for unauthenticated
+ * sessions, and a hook cannot be called after a conditional return. Mounting
+ * this child only once signed in keeps that ordering rule intact while
+ * guaranteeing no sync logic exists for a signed-out session.
+ */
+const CloudSyncHost: React.FC = () => {
+  useCloudSync();
+  return null;
+};
+
 function Shell() {
   // Rehydrate + persist the textile/wholesaler slice (inventory, WhatsApp, AI,
   // automation) alongside the project slice the store handles internally.
+  //
+  // This hook must be called unconditionally, so it sits above the auth gate.
+  // That is safe only because persistence is keyed per account — see
+  // `useWholesalerPersistence`, which reads the uid and namespaces localStorage
+  // accordingly. With a single shared key, signing in as a second account on
+  // the same machine would load the first account's records into the session.
   useWholesalerPersistence();
+
+  const { status } = useAuth();
+
+  // Nothing behind the gate renders until the session is resolved. Returning
+  // early also guarantees the routes below never mount, so a page cannot read
+  // store state that has not been attributed to a signed-in account.
+  if (status === 'loading') return <AuthBootScreen />;
+  if (status !== 'signed-in') return <SignInScreen />;
 
   return (
     <div className="min-h-screen bg-surface-soft">
+      <CloudSyncHost />
       <Sidebar />
       <div className="md:pl-64">
         <MobileHeader />
@@ -671,6 +702,15 @@ function Shell() {
   );
 }
 
-const App: React.FC = () => <Shell />;
+/**
+ * The provider sits outside the shell so the gate can read it. Sign-in is the
+ * precondition for everything below, including the redirect result that has to
+ * be consumed once at startup.
+ */
+const App: React.FC = () => (
+  <AuthProvider>
+    <Shell />
+  </AuthProvider>
+);
 
 export default App;

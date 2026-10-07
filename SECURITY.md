@@ -76,14 +76,61 @@ single-operator desktop app on your own machine that is defensible, but it is no
 encrypted at rest. The stronger answer is the OS keychain via the main process;
 that is not implemented.
 
-**The `uid` header on `POST /api/uploads` is currently client-supplied.** It is
-used to namespace files per operator, and is validated and sanitised, but it is
-not yet derived from a verified session. Do not expose the sidecar to a network —
-it binds to loopback — and treat any uid as untrusted until sign-in is enforced
-server-side.
+**The `uid` header on `POST /api/uploads` is still not verified server-side.**
+
+The renderer now sends the signed-in account's real uid, so the client has no
+reason to lie and files land under the right namespace. That is a genuine
+improvement, and it is not verification: the sidecar accepts whatever uid it is
+handed.
+
+Closing it properly means the sidecar verifying an ID token — signed by Google,
+checked for the right audience, expiry and issuer — and taking the uid from the
+verified claims rather than the header. Until that exists, do not expose the
+sidecar beyond loopback and treat any uid as untrusted.
 
 **The release build is unsigned**, so Windows SmartScreen warns on first run.
 
+### Data is partitioned before it is written
+
+Firestore sync runs every business record through `partition()` before it is
+written, and the split is tested rather than asserted:
+
+- **Never leaves this machine:** the AI provider key pool, the WhatsApp paired
+  session, the local audit log, and transient session state.
+- **Sent per account:** stock, contacts, audience lists, campaigns, message logs,
+  templates, automation rules and logs, out-of-stock prompts, chat sessions,
+  and settings.
+
+Two independent mechanisms guard this. `partition()` is structural — it excludes
+whole top-level fields — and a recursive credential scrub catches a key nested
+inside an otherwise-synced record, so the guarantee survives the store shape
+changing. Both are covered by `npm run test:sync:policy`, which fails the build
+if either weakens.
+
+The partition is a deny list on purpose. A new credential-bearing field must fail
+in review rather than be shipped to the cloud because nobody remembered to add it
+to an allow list.
+
+### Local storage is namespaced per account
+
+Both stores previously persisted to one fixed key. With sign-in in place that was
+a cross-account leak: signing in as a second operator on the same machine would
+have loaded the first operator's records into the session. Keys are now
+`workos::v1:u_<uid>`, resolved at call time from the signed-in account.
+
+Pre-sign-in data has no account attribution, so the first account to sign in on a
+machine adopts it. The unscoped original is left untouched — silently discarding
+someone's stock list is not an acceptable default. It can be removed once the
+operator has confirmed the migration.
+
+### Sign-in gates every feature
+
+Routes render only for a signed-in session, verified in a headless browser: before
+sign-in the DOM contains no navigation and `localStorage` is untouched, so no page
+can read store state that has not been attributed to an account.
+
+There is no offline or local-only bypass. A build with no Firebase config shows a
+setup screen naming the variables to add rather than a way around the gate.
 ---
 
 ## Scope

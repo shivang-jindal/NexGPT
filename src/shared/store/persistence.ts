@@ -1,3 +1,4 @@
+import { adoptLegacyState, scopedKey } from './storageScope';
 import type {
   AutopsyRecord,
   Blocker,
@@ -20,7 +21,11 @@ import type {
   UserSettings,
 } from '../types';
 
-const STORAGE_KEY = 'workos::v1';
+/**
+ * Namespaced per account. A fixed key would let a second operator signing in
+ * on this machine inherit the first operator's records.
+ */
+const storageKey = (): string => scopedKey('workos::v1');
 const SCHEMA_VERSION = 1;
 
 export interface PersistedState {
@@ -150,7 +155,7 @@ function safeStringify(state: PersistedState): string {
 export function hasPersistedState(): boolean {
   if (!hasWindow()) return false;
   try {
-    return window.localStorage.getItem(STORAGE_KEY) != null;
+    return window.localStorage.getItem(storageKey()) != null;
   } catch {
     return false;
   }
@@ -159,7 +164,13 @@ export function hasPersistedState(): boolean {
 export function loadWorkOS(): PersistedState {
   if (!hasWindow()) return emptyPersistedState();
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    // On the first load for an account, claim any pre-sign-in data: that state
+    // has no account attribution, so it belongs to whoever signed in first on
+    // this machine. `adoptLegacyState` no-ops once the account has its own
+    // bucket, which stops a later load from resurrecting stale records.
+    adoptLegacyState('workos::v1');
+
+    const raw = window.localStorage.getItem(storageKey());
     if (!raw) return emptyPersistedState();
     return safeParse(raw) ?? emptyPersistedState();
   } catch {
@@ -175,7 +186,7 @@ export function saveWorkOS(state: PersistedState | Record<string, unknown>): boo
       version: SCHEMA_VERSION,
       savedAt: new Date().toISOString(),
     };
-    window.localStorage.setItem(STORAGE_KEY, safeStringify(toStore));
+    window.localStorage.setItem(storageKey(), safeStringify(toStore));
     return true;
   } catch {
     // Quota exceeded or storage disabled: fail quietly, in-memory state is
@@ -187,7 +198,7 @@ export function saveWorkOS(state: PersistedState | Record<string, unknown>): boo
 export function clearWorkOS(): boolean {
   if (!hasWindow()) return false;
   try {
-    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(storageKey());
     return true;
   } catch {
     return false;

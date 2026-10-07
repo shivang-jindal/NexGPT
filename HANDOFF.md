@@ -191,6 +191,49 @@ equals the viewport. Over-wide content inside a scroll container is correct.
 
 ## What was built
 
+### Sign-in gates every feature
+
+Google Sign-In through a popup, with a redirect fallback. The gate lives in one
+place — `Shell()` returns the sign-in screen before any route mounts.
+
+| Piece | Where |
+| --- | --- |
+| Auth state, uid, sign-in/out actions | `src/modules/auth/authContext.tsx` |
+| Sign-in and unconfigured setup screens | `src/modules/auth/SignInScreen.tsx` |
+| Firestore sync driver | `src/modules/auth/useCloudSync.ts` |
+| What may be sent, and what a field may contain | `src/shared/services/firebase/syncPolicy.ts` |
+| Firestore IO, batching, deletion reconciliation | `src/shared/services/firebase/sync.ts` |
+
+Verified in a headless browser rather than assumed: before sign-in the DOM has no
+navigation and `localStorage` is untouched, so no page can read store state that
+has not been attributed to an account.
+
+No offline bypass. A build with no `VITE_FIREBASE_*` config shows a setup screen
+listing the variables, not a way around the gate.
+
+### Per-account data
+
+Two problems, two fixes.
+
+**Local storage was one shared key.** `workos::v1` and `workos-wholesaler::v1`
+meant a second operator signing in on the same machine inherited the first
+operator's stock, contacts and audit log. Keys are now `…:u_<uid>`, resolved from
+the signed-in account via `storageScope.ts`. Pre-sign-in data is adopted by the
+first account to sign in; the unscoped original is left alone rather than deleted.
+
+**Cloud sync is partitioned.** `partition()` decides what may be sent. The AI
+provider key pool, the WhatsApp paired session and the local audit log never
+leave the machine; everything else syncs under `users/{uid}/…`. It is a deny list
+so a new secret-bearing field fails review instead of shipping to the cloud.
+
+The partition is structural, so a second mechanism guards the same property: a
+recursive credential scrub catches an `apiKey` nested inside a synced record.
+Credential names are matched by tokenising rather than by regex — the first regex
+both missed `authorization` and wrongly matched `monkey`.
+
+Writes are local-first and debounced, with explicit deletion reconciliation so a
+record removed on one device does not return from the other.
+
 ### Screenshot storage on local disk
 
 Dropping object URLs in favour of real persistence. The pipeline is now
@@ -262,6 +305,26 @@ running the same gates the developer runs locally.
 ---
 
 ## Known limitations (deliberate, not oversights)
+
+### OAuth cannot be verified in this environment
+
+The headless tab's `document.timeline` is frozen at frame one, so an interactive
+sign-in cannot be completed here. The gate is verified — it renders, and nothing
+loads behind it — but the round trip through Google needs one manual click-through.
+
+### The sidecar still trusts the uid it is given
+
+The renderer sends the real account uid, so the client has no reason to lie. That
+is not the same as the sidecar verifying it. Closing it means the sidecar checking
+a Google ID token and reading the uid from verified claims. Loopback binding is
+the mitigation until then.
+
+### AI keys are local but not encrypted
+
+They stay on the machine, which is the instruction, and the sync partition
+guarantees they are not uploaded. But they sit in `localStorage` as plaintext, so
+anything that can read the profile can read them. The OS keychain via the main
+process is the real answer and is not implemented.
 
 ### The upload uid is self-reported
 

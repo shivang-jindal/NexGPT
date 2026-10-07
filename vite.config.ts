@@ -31,6 +31,24 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
+
+          // Firebase and its private dependencies.
+          //
+          // Must be handled before the vendor catch-all below. `manualChunks`
+          // applies to dynamically-imported modules too, so without this rule the
+          // SDK landed in `vendor`, which index.html modulepreloads — silently
+          // undoing the dynamic imports in `services/firebase/client.ts`.
+          //
+          // `@firebase/*`, `idb` and `tslib` are reached only by Firebase.
+          if (
+            id.includes('/firebase/') ||
+            id.includes('/@firebase/') ||
+            id.includes('/idb/') ||
+            id.endsWith('/tslib/tslib.js')
+          ) {
+            return 'firebase';
+          }
+
           if (id.includes('recharts') || id.includes('d3-') || id.includes('victory')) {
             return 'charts';
           }

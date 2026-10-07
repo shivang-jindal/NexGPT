@@ -19,9 +19,12 @@
  *    the limitations section of SECURITY.md.
  */
 
+import { getStorageScope } from '@/shared/store/storageScope';
+
 /** Where the renderer finds the sidecar. Loopback only; never a remote host. */
 const BACKEND_PORT = Number(import.meta.env.VITE_SIDECAR_PORT || 3199);
 const BASE = `http://127.0.0.1:${BACKEND_PORT}`;
+
 
 /** Key for the per-installation fallback id. Prefixed so it cannot collide. */
 const OPERATOR_ID_KEY = 'nexgpt::operator-id';
@@ -47,18 +50,27 @@ export class UploadError extends Error {
 /**
  * The uid sent to the sidecar.
  *
- * Once Firebase sign-in is wired up, replace the body with `auth.currentUser.uid`
- * and delete the fallback entirely. Everything downstream — tenancy, the
- * `users/{uid}` rule path, the filename prefix — already assumes the value is an
- * account id, so this is deliberately shaped like one.
+ * Prefers the signed-in Firebase account, taken from the storage scope because
+ * that is already the single source of truth for "who is signed in" — the
+ * `AuthProvider` sets it on every auth transition.
+ *
+ * The fallback exists for the unconfigured build, where nobody can sign in. It
+ * is a per-installation id, so two installations on one machine still do not
+ * share a filename sequence.
+ *
+ * ## What this does and does not buy
+ *
+ * The client now sends the account's real uid rather than an arbitrary string,
+ * which means the client has no reason to lie and files land under the right
+ * namespace. It does NOT make the header trustworthy: the sidecar still accepts
+ * whatever it is sent. Verifying it means the sidecar checks the uid against a
+ * real session — an ID token the sidecar can verify — which has not been built.
+ * Stated in SECURITY.md rather than left to be assumed away.
  */
 export function resolveOperatorUid(): string {
-  // A real account id, when one is known.
-  const authed = (globalThis as { __nexgptUid?: string }).__nexgptUid;
-  if (typeof authed === 'string' && /^[A-Za-z0-9_-]{6,128}$/.test(authed)) return authed;
+  const authed = getStorageScope();
+  if (authed) return authed;
 
-  // Otherwise a stable per-installation id, so two installations on the same
-  // machine still do not share a filename sequence.
   try {
     const existing = localStorage.getItem(OPERATOR_ID_KEY);
     if (existing && /^[A-Za-z0-9_-]{6,128}$/.test(existing)) return existing;

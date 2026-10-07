@@ -17,16 +17,10 @@
  * If the popup is ever blocked (a popup blocker, or an origin missing from the
  * allowlist), `signInWithRedirect` remains wired up as a fallback.
  */
-import {
-  GoogleAuthProvider,
-  signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-  signOut as fbSignOut,
-  onAuthStateChanged,
-  type User,
-  type UserCredential,
-} from 'firebase/auth';
+// Only the type is imported eagerly; it erases at compile time. Every value is
+// reached through a dynamic import below so the SDK is a separate chunk rather
+// than part of the initial bundle.
+import type { User, UserCredential } from 'firebase/auth';
 import { getFirebaseAuth } from './client';
 
 /** Raised when Firebase is usable but a sign-in attempt failed. */
@@ -37,8 +31,8 @@ export class AuthError extends Error {
   }
 }
 
-function requireAuth() {
-  const auth = getFirebaseAuth();
+async function requireAuth() {
+  const auth = await getFirebaseAuth();
   if (!auth) {
     throw new AuthError(
       'Firebase is not configured. Add the VITE_FIREBASE_* variables to .env.local and rebuild.',
@@ -55,7 +49,8 @@ function requireAuth() {
  * reported as `null` rather than thrown.
  */
 export async function signInWithGoogle(): Promise<User | null> {
-  const auth = requireAuth();
+  const auth = await requireAuth();
+  const { GoogleAuthProvider, signInWithPopup } = await import('firebase/auth');
   const provider = new GoogleAuthProvider();
 
   // Ask only for what the app actually uses. A narrower scope is both better
@@ -81,7 +76,8 @@ export async function signInWithGoogle(): Promise<User | null> {
  * Resolves only after the app is reloaded and `completeRedirectSignIn` has run.
  */
 export async function signInWithGoogleRedirect(): Promise<void> {
-  const auth = requireAuth();
+  const auth = await requireAuth();
+  const { GoogleAuthProvider, signInWithRedirect } = await import('firebase/auth');
   const provider = new GoogleAuthProvider();
   provider.addScope('email');
   provider.addScope('profile');
@@ -95,9 +91,10 @@ export async function signInWithGoogleRedirect(): Promise<void> {
  * progress, which is the normal case.
  */
 export async function completeRedirectSignIn(): Promise<User | null> {
-  const auth = getFirebaseAuth();
+  const auth = await getFirebaseAuth();
   if (!auth) return null;
   try {
+    const { getRedirectResult } = await import('firebase/auth');
     const result = await getRedirectResult(auth);
     return result?.user ?? null;
   } catch {
@@ -108,8 +105,9 @@ export async function completeRedirectSignIn(): Promise<User | null> {
 
 /** Signs the current user out. */
 export async function signOut(): Promise<void> {
-  const auth = getFirebaseAuth();
+  const auth = await getFirebaseAuth();
   if (!auth) return;
+  const { signOut: fbSignOut } = await import('firebase/auth');
   await fbSignOut(auth);
 }
 
@@ -119,22 +117,32 @@ export async function signOut(): Promise<void> {
  * Returns an unsubscribe function. Callers must invoke it on cleanup, or the
  * listener outlives the component and leaks.
  */
-export function onAuthChange(
+/**
+ * Subscribes to auth state changes.
+ *
+ * Returns a Promise of the unsubscribe function, because the auth instance is
+ * now reached asynchronously. Resolving with `() => undefined` when
+ * unconfigured keeps the caller's cleanup path uniform rather than making
+ * every call site handle a missing unsubscribe.
+ */
+export async function onAuthChange(
   handler: (user: User | null) => void,
-): () => void {
-  const auth = getFirebaseAuth();
+): Promise<() => void> {
+  const auth = await getFirebaseAuth();
   if (!auth) {
     // Not configured: report "signed out" once so the UI settles in a known
     // state rather than waiting forever for an event that cannot arrive.
     handler(null);
     return () => undefined;
   }
+  const { onAuthStateChanged } = await import('firebase/auth');
   return onAuthStateChanged(auth, handler);
 }
 
 /** Firebase's current user, or null. Does not wait for the first resolution. */
-export function currentUser(): User | null {
-  return getFirebaseAuth()?.currentUser ?? null;
+export async function currentUser(): Promise<User | null> {
+  const auth = await getFirebaseAuth();
+  return auth?.currentUser ?? null;
 }
 
 /**

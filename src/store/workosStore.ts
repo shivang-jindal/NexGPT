@@ -1,3 +1,4 @@
+import { adoptLegacyState, scopedKey } from '@/shared/store/storageScope';
 import { create } from 'zustand';
 import { useEffect } from 'react';
 import type {
@@ -130,7 +131,11 @@ interface WorkOSState {
 export type ToastKind = 'info' | 'success' | 'warning' | 'error';
 
 /** localStorage key for the textile/wholesaler domain slice. */
-const STORAGE_KEY = 'workos-wholesaler::v1';
+/**
+ * Namespaced per account. A fixed key would let a second operator signing in
+ * on this machine inherit the first operator's records.
+ */
+const storageKey = (): string => scopedKey('workos-wholesaler::v1');
 
 const defaultWhatsAppSession: WhatsAppSession = {
   id: 'wa-session',
@@ -854,7 +859,11 @@ export function useWholesalerPersistence(): void {
     let parsed: Partial<WorkOSState> | null = null;
     let hadStored = false;
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      // First sign-in on this machine claims any pre-sign-in data, which
+      // has no account attribution. No-op once the account has its own bucket.
+      if (!hadStored) adoptLegacyState('workos-wholesaler::v1');
+
+      const raw = window.localStorage.getItem(storageKey());
       if (raw) {
         hadStored = true;
         parsed = JSON.parse(raw) as Partial<WorkOSState>;
@@ -881,7 +890,7 @@ export function useWholesalerPersistence(): void {
     const unsubscribe = useWorkOSWholesalerStore.subscribe((state) => {
       try {
         const { hydrated: _hydrated, ...rest } = state;
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rest));
+        window.localStorage.setItem(storageKey(), JSON.stringify(rest));
       } catch {
         /* storage unavailable — in-memory state remains authoritative */
       }
@@ -915,7 +924,7 @@ export function restoreWholesalerSnapshot(snapshot: Record<string, unknown>): bo
 
   let wrote = false;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rest));
+    window.localStorage.setItem(storageKey(), JSON.stringify(rest));
     wrote = true;
   } catch {
     /* storage unavailable — still apply in memory so the operator sees it */
