@@ -183,13 +183,41 @@ async function createWindow() {
   // first reads as "broken" on a slow boot.
   mainWindow.once('ready-to-show', () => mainWindow?.show());
 
+  /**
+   * Origins permitted to open as an in-app child window.
+   *
+   * Google Sign-In opens a popup. Denying it (the previous behaviour) sent
+   * the flow to the system browser, where the result can never return to the
+   * app, so authentication silently failed. Matching on the parsed origin
+   * rather than a substring means a lookalike URL cannot be used to smuggle
+   * an arbitrary site into an in-app window.
+   */
+  const AUTH_ORIGINS = new Set([
+    'https://accounts.google.com',
+    'https://nexworkgpt.firebaseapp.com',
+    'https://projectId.firebaseapp.com',
+  ]);
+
+  function isAuthOrigin(url) {
+    try {
+      return AUTH_ORIGINS.has(new URL(url).origin);
+    } catch {
+      return false;
+    }
+  }
+
   // External links open in the real browser, never inside the app shell.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    // The auth popup must stay in-app so it can post its result back.
+    if (isAuthOrigin(url)) return { action: 'allow' };
     if (/^https?:\/\//.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    const allowed = [BACKEND_URL, DEV_SERVER_URL].some((u) => url.startsWith(u));
+    // The redirect leg of signInWithRedirect navigates the main frame to
+    // Google and back, so those origins must be navigable too.
+    const allowed =
+      [BACKEND_URL, DEV_SERVER_URL].some((u) => url.startsWith(u)) || isAuthOrigin(url);
     if (!allowed) {
       event.preventDefault();
       if (/^https?:\/\//.test(url)) void shell.openExternal(url);
@@ -247,7 +275,7 @@ async function createWindow() {
       callback({
         responseHeaders: {
           ...details.responseHeaders,
-          'Content-Security-Policy': ["default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' http://127.0.0.1:3199 https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com https://openrouter.ai https://api.spacebunny.ai; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"],
+          'Content-Security-Policy': ["script-src 'self' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' https://nexworkgpt.firebaseapp.com https://accounts.google.com; connect-src 'self' http://127.0.0.1:3199 https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com https://openrouter.ai https://api.spacebunny.ai https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://oauth2.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com https://firestore.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://nexworkgpt-default-rtdb.asia-southeast1.firebasedatabase.app; object-src 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com https://nexworkgpt.firebaseapp.com; frame-ancestors 'none'"],
         },
       });
     });

@@ -46,6 +46,17 @@ const ALLOWED_PUBLIC = new Set([
   'VITE_SUPABASE_ANON_KEY',
   'VITE_SUPABASE_ENABLE_PROBE',
   'VITE_BACKEND_URL',
+  // Firebase web config. Public by design: these identify the project and
+  // are published in every client app. Firestore/RTDB access is authorised
+  // by Security Rules, not by these values. The Firebase *Admin* SDK and any
+  // service-account JSON must never appear in a VITE_ variable.
+  'VITE_FIREBASE_API_KEY',
+  'VITE_FIREBASE_AUTH_DOMAIN',
+  'VITE_FIREBASE_PROJECT_ID',
+  'VITE_FIREBASE_STORAGE_BUCKET',
+  'VITE_FIREBASE_MESSAGING_SENDER_ID',
+  'VITE_FIREBASE_APP_ID',
+  'VITE_FIREBASE_DATABASE_URL',
 ]);
 
 /**
@@ -147,7 +158,12 @@ for (const [name, rawValue] of Object.entries(env)) {
     for (const { re, why } of SECRET_VALUE_PATTERNS) {
       if (re.test(value)) {
         // The publishable key is a known-safe shape; do not flag it.
-        if (name.endsWith('PUBLISHABLE_KEY') && re.source.includes('64')) continue;
+        // Known-public key shapes that would otherwise trip a value pattern.
+      if (name.endsWith('PUBLISHABLE_KEY') && re.source.includes('64')) continue;
+      // The Firebase web config key begins `AIza` like a privileged Google
+      // key, but is a project identifier. Scoped to this exact name so a real
+      // credential in any other variable still fails.
+      if (name === 'VITE_FIREBASE_API_KEY' && re.source.includes('AIza')) continue;
         errors.push(`${name} is allow-listed as public but its value looks like ${why}.`);
       }
     }
