@@ -85,6 +85,13 @@ function resolvePaths() {
   const packaged = isPackaged();
   const sidecarDir = path.join(projectRoot, 'sidecar');
 
+  // Resolved once so every data location below derives from the same value.
+  // Previously this was an inline ternary on `dataDir`, which meant the new
+  // screenshot paths could not be expressed without duplicating it.
+  const dataDir = packaged
+    ? path.join(ensure(userDataDir()), 'data')
+    : path.join(projectRoot, 'data');
+
   const paths = {
     packaged,
     projectRoot,
@@ -93,9 +100,7 @@ function resolvePaths() {
     distDir: path.join(projectRoot, 'dist'),
 
     // --- writable state -------------------------------------------------
-    dataDir: packaged
-      ? path.join(ensure(userDataDir()), 'data')
-      : path.join(projectRoot, 'data'),
+    dataDir,
 
     // The WhatsApp session is a paired-device credential. It stays exactly
     // where it was in development, and moves outside the install when packaged.
@@ -110,6 +115,18 @@ function resolvePaths() {
     inboundLog: packaged
       ? path.join(ensure(userDataDir()), 'inbound.jsonl')
       : path.join(sidecarDir, 'inbound.jsonl'),
+
+    /**
+     * Screenshot bytes. Kept out of the data store so a sync or an export
+     * never sweeps multi-megabyte images along with the documents.
+     */
+    uploadsDir: path.join(dataDir, 'uploads'),
+
+    /**
+     * Per-operator upload sequence counters. Separate from uploadsDir so
+     * counting them as screenshots is impossible.
+     */
+    countersDir: path.join(dataDir, 'counters'),
 
     /** Optional operator-supplied env file. Outside the installation. */
     userEnvFile: path.join(packaged ? ensure(userDataDir()) : projectRoot, '.env'),

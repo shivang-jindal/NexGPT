@@ -1,0 +1,127 @@
+name: CI
+
+# Runs the same gates the developer runs locally. The three security scripts are
+# not optional extras: each fails the build rather than warning, which is the
+# whole point of them.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Cancel superseded runs on the same branch - a push should not wait behind the
+# commit it replaced.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # Replaces the committed .env.local, which must never exist in CI. Only
+      # placeholder values are injected, so the guard sees a realistic shape
+      # without any real credential being present.
+      - name: Provide placeholder env for the guard
+        run: |
+          Copy-Item .env.example .env.local
+          "VITE_SUPABASE_URL=https://placeholderproject.supabase.co" | Out-File -Append .env.local
+          "VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_placeholder_value_for_ci_only" | Out-File -Append .env.local
+
+      - name: Env guard
+        run: npm run guard:env
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Naming, slugging, magic-byte sniffing and the sequence counter. Pure
+      # logic, no server needed.
+      - name: Unit tests
+        run: npm run test:uploads
+
+      - name: Build
+        run: npm run build
+
+      # Proves the dist scan actually runs in CI rather than being skipped by a
+      # caching artefact.
+      - name: Confirm the bundle was scanned
+        run: npm run scan:dist
+
+      # The API tests need the sidecar. Started here rather than in a unit job
+      # because they exercise the real HTTP surface.
+      - name: Start the sidecar
+        run: |
+          Start-Process -FilePath node `
+            -ArgumentList "sidecar/server.cjs" `
+            -WindowStyle Hidden `
+            -RedirectStandardOutput "$env:RUNNER_TEMP\sidecar.log" `
+            -RedirectStandardError "$env:RUNNER_TEMP\sidecar.err"
+
+      - name: Wait for the backend
+        run: |
+          $deadline = (Get-Date).AddSeconds(60)
+          do {
+            Start-Sleep -Seconds 2
+            try {
+              $r = Invoke-RestMethod http://127.0.0.1:3199/health -TimeoutSec 5
+              if ($r.ok) { "backend up"; exit 0 }
+            } catch {}
+          } while ((Get-Date) -lt $deadline)
+          Get-Content "$env:RUNNER_TEMP\sidecar.err" -ErrorAction SilentlyContinue
+          throw "sidecar did not become healthy"
+
+      # Both suites need the sidecar that is already running above. Kept as
+      # separate steps so a failure names which half broke.
+      - name: Upload endpoint tests
+        run: npm run test:uploads:api
+
+      # Proves the renderer and the route agree on the given/family split and on
+      # what an absent operator name degrades to. The two halves were written
+      # independently, which is exactly why they need a shared test.
+      - name: Client/server upload contract
+        run: npm run test:uploads:client
+
+      - name: Upload logs on failure
+        if: failure()
+        run: |
+          Get-Content "$env:RUNNER_TEMP\sidecar.log" -ErrorAction SilentlyContinue
+          Get-ChildItem data\uploads -ErrorAction SilentlyContinue | Format-Table
+
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The rule files are the authorisation boundary for Firestore and RTDB, so
+      # they get validated rather than trusted. RTDB must parse as strict JSON -
+      # Firebase rejects unknown keys - and both must keep their deny-by-default
+      # root, because RTDB rules cascade and a permissive root silently grants
+      # the whole database.
+      - uses: actions/checkout@v4
+
+      # Delegates to a script rather than an inline node -e. The rules use a
+      # $uid wildcard, which PowerShell and some CI shells will happily mangle
+      # on the way to a command line. A file cannot be mangled.
+      - name: Validate rule files
+        run: node scripts/validate-rules.mjs
+
+      # Proves the validator actually rejects broken rules. A check that only
+      # ever passes is decoration, and the open-RTDB-root case in particular
+      # is easy to write as a test that quietly mutates nothing.
+      - name: Prove the rule validator rejects broken rules
+        run: node scripts/test-validator.mjs

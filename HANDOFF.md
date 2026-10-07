@@ -191,6 +191,57 @@ equals the viewport. Over-wide content inside a scroll container is correct.
 
 ## What was built
 
+### Screenshot storage on local disk
+
+Dropping object URLs in favour of real persistence. The pipeline is now
+complete end to end: the renderer uploads bytes, the sidecar names and writes
+the file.
+
+| Piece | Where |
+| --- | --- |
+| Filename authority, magic-byte sniffing, sequence counter | `sidecar/uploads.cjs` |
+| `POST /api/uploads` | `sidecar/uploadRoute.cjs` |
+| Renderer client | `src/shared/services/uploads.ts` |
+| UI states (saving / saved / failed + retry) | `src/modules/snapflow/Uploader.tsx` |
+
+Filename format: `<uid10>_<given>_<family>_<YYYYMMDD>_<HHMMSS>_<seq3>.<ext>`
+in UTC. The uid leads because display names are mutable, shared and unicode;
+the extension comes from magic bytes and never from the client.
+
+Two properties worth preserving:
+
+- **The server owns the name.** The renderer sends bytes and accepts the name
+  it is given. A client that can pick the extension can also pick `.exe`, and a
+  client that can pick the sequence can overwrite an earlier screenshot.
+- **Storage state is shown, not implied.** A thumbnail rendering says nothing
+  about whether the write succeeded, so the uploader reports saving / saved /
+  failed per image and blocks analysis while writes are in flight — clearing
+  the list mid-write would strand a file on disk with nothing pointing at it.
+
+### Tests
+
+87 assertions across five suites, all wired into CI and `npm run test:all`.
+
+| Script | Covers | Needs a server |
+| --- | --- | --- |
+| `test:uploads` | naming, unicode slugs, traversal, magic bytes, concurrent counters | no |
+| `test:rules` | Firebase rule file invariants | no |
+| `test:rules:negative` | that the rule validator actually rejects broken rules | no |
+| `test:uploads:api` | real HTTP: body parsing, size ceilings, auth, what lands on disk | yes |
+| `test:uploads:client` | that the renderer and route agree on the name split | yes |
+
+The negative suite exists because a validator that only ever passes is
+decoration. It mutates the real rule files into four realistic mistakes and
+asserts each is caught — including the open RTDB root, which is the single most
+dangerous mistake available since RTDB rules cascade and a permissive root
+grants everything. A mutation that changes nothing counts as a failure, so a
+silently-skipped case cannot hide.
+
+### Publish readiness
+
+`LICENSE` (MIT), `SECURITY.md`, `CONTRIBUTING.md`, and `.github/workflows/ci.yml`
+running the same gates the developer runs locally.
+
 - **Local backend** (`sidecar/server.cjs`) — the app is no longer just a page
   in a browser. Adds durable JSON storage on disk, plus consent-gated command
   execution so the operator never needs a terminal.
@@ -211,6 +262,20 @@ equals the viewport. Over-wide content inside a scroll container is correct.
 ---
 
 ## Known limitations (deliberate, not oversights)
+
+### The upload uid is self-reported
+
+`x-nexgpt-uid` on `POST /api/uploads` is validated and sanitised but not
+derived from a verified session, so one operator cannot currently be *proven*
+to be another. The sidecar binds to loopback, which is the current mitigation.
+Once Firebase sign-in lands, `resolveOperatorUid()` becomes a one-line change
+and the fallback disappears.
+
+### Two stores coexist
+
+`useWorkOSStore` and `useWorkOSWholesalerStore` both exist and overlap. Operator
+identity lives only on the second, which is why the uploader reads it there.
+Consolidating them is a real task, not a rename.
 
 1. **Bulk send needs the bridge.** Without `npm run sidecar`, campaigns fall back
    to `wa.me` click-to-chat links where you tap send. Nothing fakes success.

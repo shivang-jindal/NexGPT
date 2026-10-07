@@ -1,0 +1,5 @@
+{
+  "//": "Composite indexes for Firestore queries. The emulator reports the exact index a query needs when one is missing; add it here rather than guessing. Currently none are required: every query in the app filters by owner (already the path prefix) and orders by a single field, which the automatic single-field indexes cover.",
+  "indexes": [],
+  "fieldOverrides": []
+}

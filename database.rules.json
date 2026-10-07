@@ -1,0 +1,26 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['createdAt'])",
+        "profile": {
+          ".validate": "newData.hasChildren(['uid', 'createdAt']) && newData.child('uid').val() === $uid"
+        },
+        "presence": {
+          ".write": "auth != null && auth.uid === $uid && newData.hasChildren(['online', 'at'])",
+          ".validate": "newData.hasChildren(['online', 'at']) && newData.child('at').isNumber()"
+        },
+        "jobs": {
+          "$jobId": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.hasChildren(['kind', 'state', 'at']) && newData.child('kind').isString() && newData.child('state').isString() && newData.child('at').isNumber()"
+          }
+        }
+      }
+    },
+    ".read": false,
+    ".write": false
+  }
+}

@@ -1,5 +1,5 @@
 /**
- * WORKOS backend service.
+ * NexGPT backend service.
  *
  * One local Node process that turns the browser UI into a real application:
  *
@@ -40,6 +40,7 @@ const { packaged, dataDir: DATA_DIR, authDir: AUTH_DIR, configFile: CONFIG_FILE,
 // Plain `node` does not read .env files, so load them before anything reads
 // configuration. Real environment variables always win, and no env file is
 // ever shipped inside the application.
+const { createUploadRouter } = require('./uploadRoute.cjs');
 const supabase = require('./supabase.cjs');
 supabase.loadEnvFiles(ROOT, paths);
 
@@ -62,6 +63,18 @@ const HAS_DIST = fs.existsSync(path.join(DIST_DIR, 'index.html'));
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
+
+// Screenshots are uploaded as raw binary, not base64 inside JSON: that would
+// inflate them by a third and force the whole file through memory twice. The
+// route's own express.raw() consumes the body, so the 2mb JSON ceiling above
+// never applies to an upload.
+app.use(
+  '/api/uploads',
+  createUploadRouter({
+    uploadsDir: paths.uploadsDir,
+    countersDir: paths.countersDir,
+  }),
+);
 
 /* ------------------------------------------------------------------ */
 /* CORS — loopback origins only                                        */
@@ -711,9 +724,10 @@ if (SERVE_STATIC && HAS_DIST) {
 app.listen(PORT, HOST, () => {
   const sb = supabase.status();
   console.log('');
-  console.log('  WORKOS backend');
+  console.log('  NexGPT backend');
   console.log(`  listening   http://${HOST}:${PORT}`);
   console.log(`  data dir    ${DATA_DIR}`);
+  console.log(`  screenshots ${paths.uploadsDir}`);
   console.log(`  session     ${AUTH_DIR}`);
   console.log(`  supabase    ${sb.configured ? `configured (${sb.host})` : 'not configured — copy .env.example to .env.local'}`);
   if (sb.warning) console.log(`              ! ${sb.warning}`);

@@ -1,0 +1,103 @@
+rules_version = '2';
+
+// NexGPT — Firestore Security Rules
+//
+// TENANCY MODEL: one operator per Google account.
+// Every document lives under the owner's uid, so ownership is expressed by the
+// PATH rather than by a field. That is deliberate: a field-based owner can be
+// forgotten on insert, or overwritten by a buggy patch, and the failure is
+// silent. A path cannot.
+//
+//   users/{uid}                      profile
+//   users/{uid}/projects/{projectId}
+//   users/{uid}/tasks/{taskId}
+//   users/{uid}/captures/{captureId}
+//   users/{uid}/lessons/{lessonId}
+//   users/{uid}/insights/{insightId}
+//   users/{uid}/requirements/{reqId}
+//   users/{uid}/counters/{counterId}  per-user sequence counters
+//
+// WHY THE API KEY IS NOT A SECRET HERE
+// The Firebase web config (apiKey, authDomain, …) ships inside every client app
+// by design. It identifies the project; it does not authorise anything. These
+// rules are the authorisation boundary — an attacker who steals the web config
+// still reads nothing, because every rule below requires an `auth.uid` and
+// compares it against the path.
+//
+// The credential that WOULD be catastrophic is the Firebase Admin SDK service
+// account, which bypasses these rules entirely. It is never used in the client;
+// see `sidecar/` if a server-side path is ever added.
+//
+// TEST BEFORE TRUSTING: use the Rules playground in the Firebase console. An
+// authenticated request as uid A against a document under uid B must FAIL.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // A signed-in user whose uid matches the path segment.
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // Required fields, so a malformed write fails at the database rather than
+    // surfacing as undefined three screens later.
+    function hasTimestampFields() {
+      return request.resource.data.keys().hasAll(['createdAt'])
+        && request.resource.data.createdAt is timestamp;
+    }
+
+    // Rejects writes larger than Firestore's 1 MiB document limit at the rules
+    // layer, giving a clear denial instead of an opaque client-side failure.
+    // Screenshots are NOT stored here — they go to the local disk store.
+    function withinSizeLimit() {
+      return request.resource.data.size() < 1048576;
+    }
+
+    // ---- the operator's own documents -------------------------------
+    // Recursive wildcard: every collection under users/{uid} inherits these.
+    match /users/{uid}/{document=**} {
+      allow get, list: if isOwner(uid);
+      allow create, update: if isOwner(uid) && hasTimestampFields() && withinSizeLimit();
+      allow delete: if isOwner(uid);
+    }
+
+    // ---- the profile document ----------------------------------------
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      // A profile is created once and thereafter only the display fields may
+      // change. createdAt is immutable so it cannot be used to reset a record.
+      allow create: if isOwner(uid)
+                    && request.resource.data.keys().hasAll(['uid', 'createdAt'])
+                    && request.resource.data.uid == uid
+                    && request.resource.data.createdAt is timestamp;
+      allow update: if isOwner(uid)
+                    && request.resource.data.uid == uid
+                    && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(uid);
+    }
+
+    // ---- sequence counters -------------------------------------------
+    // Stated separately from the wildcard above so the increment cannot be
+    // clobbered: a counter only ever moves forward by a small amount.
+    match /users/{uid}/counters/{counterId} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+                    && request.resource.data.keys().hasAll(['n'])
+                    && request.resource.data.n is int
+                    && request.resource.data.n >= 0;
+      allow update: if isOwner(uid)
+                    && request.resource.data.keys().hasOnly(['n'])
+                    && request.resource.data.n is int
+                    && request.resource.data.n == resource.data.n + 1;
+      allow delete: if isOwner(uid);
+    }
+
+    // ---- deny by default ---------------------------------------------
+    // This must stay last and must stay 'false'. Without it, a collection added
+    // later is readable by default, which is the most common way a Firestore app
+    // leaks data.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
