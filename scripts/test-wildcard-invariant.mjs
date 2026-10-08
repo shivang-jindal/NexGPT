@@ -92,9 +92,16 @@ console.log('\n=== the second regression: drop the profile rule entirely ===');
 {
   // Without the profile block, the createdAt immutability guarantee has no
   // authority at all — the wildcard would then be the only thing in play.
+  //
+  // The `\r?` before each newline is load-bearing. Git rewrites line endings on
+  // checkout according to `core.autocrlf`, so this same commit is LF in one working
+  // tree and CRLF in another. With a bare `\n` the pattern matched only the LF case:
+  // the mutation silently became a no-op on a CRLF checkout, and the suite reported
+  // SKIP. Found by cloning the repository and running the suites there — the first
+  // check that had seen the committed bytes rather than the working tree.
   const original2 = readFileSync(RULES, 'utf8');
   const stripped = original2.replace(
-    /match \/users\/\{uid\} \{[\s\S]*?\n    \}\n/,
+    /match \/users\/\{uid\} \{[\s\S]*?\r?\n {4}\}\r?\n/,
     '',
   );
   if (stripped === original2) {

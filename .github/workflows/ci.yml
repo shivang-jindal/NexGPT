@@ -83,7 +83,13 @@ jobs:
       # Naming, slugging, magic-byte sniffing and the sequence counter. Pure
       # logic, no server needed.
       - name: Unit tests
-        run: npm run test:uploads
+        run: npm run test:tracked
+        # Runs first, and on its own, because it is the only check that can catch a
+        # file which exists locally but is absent from git. Every other suite reads
+        # the working tree, so none of them can see that class of failure - which is
+        # how four source files went untracked while the whole pipeline stayed green.
+      - name: Remaining unit tests
+        run: npm run test:uploads && npm run test:rules && npm run test:rules:negative && npm run test:rules:vscode && npm run test:rules:wildcard && npm run test:sync:policy && npm run test:config
 
       - name: Build
         run: npm run build
