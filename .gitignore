@@ -41,7 +41,17 @@ sidecar/config.json
 
 # Disk-backed store written by the backend. This is the operator's data,
 # not source: keep it out of version control and back it up separately.
-data/
+#
+# ANCHORED with a leading slash, deliberately. An unanchored `data/` matches any
+# directory named `data` at any depth, and it was silently swallowing
+# `src/shared/data/` — which holds `demoProjects.ts`, imported by the store and
+# re-exported from the barrel. The file existed locally and was never committed,
+# so every clone of this repository failed to compile. `git add -A` gave no hint,
+# because an ignored file is not an error.
+#
+# Anchoring means only the repo-root `data/` is excluded. Use `git check-ignore -v`
+# to confirm what a path actually matches before assuming it is tracked.
+/data/
 
 # build output
 dist/
@@ -59,9 +69,23 @@ release/
 # source of truth for the artwork, so the binary is a derived file.
 build/
 
-# WhatsApp bridge session directory, wherever it is rooted. Holds paired-device
-# credentials.
-auth/
+# WhatsApp bridge session directory. Holds paired-device credentials, so it must
+# never be committed.
+#
+# Already covered by `sidecar/.auth/` above. This pattern was `auth/`, unanchored,
+# which matched a directory named `auth` at ANY depth — so it silently swallowed
+# `src/modules/auth/`, meaning the whole sign-in module (auth context, sign-in
+# screen, cloud sync) was never committed. CI failed with five "Cannot find
+# module" errors while every local check passed, because the files were present on
+# disk and ignored by git.
+#
+# Belt-and-braces entry in case the session directory is ever relocated to the
+# repo root. ANCHORED: an unanchored pattern here would swallow `src/modules/auth/`
+# again, which is exactly the failure this comment exists to prevent.
+#
+# Verified with `git check-ignore`: this matches `auth/token.json` at the root and
+# does not match `src/modules/auth/`.
+/auth/
 
 # OS / editor noise
 .DS_Store
