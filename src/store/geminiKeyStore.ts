@@ -1,6 +1,15 @@
 import { create } from 'zustand';
 import { useEffect } from 'react';
 import type { GeminiKey } from '@/modules/ai/utils/geminiClient';
+import {
+  clearSecrets,
+  keychainAvailable,
+  mergeKeys,
+  readSecrets,
+  splitKeys,
+  usingKeychain,
+  writeSecrets,
+} from '@/shared/services/secretStore';
 
 const STORAGE_KEY = 'workos::gemini-keys::v1';
 
@@ -47,33 +56,110 @@ interface GeminiKeyActions {
 
 export type GeminiKeyStore = GeminiKeyState & GeminiKeyActions;
 
-function load(): GeminiKey[] {
-  if (typeof window === 'undefined') return [];
+interface StoredPool {
+  keys: GeminiKey[];
+  activeKeyId: string | null;
+}
+
+/**
+ * Reads the localStorage half: metadata, plus the secrets for a pool written by
+ * an earlier version.
+ *
+ * The old loader required an apiKey string on every record, which meant a
+ * migrated pool - whose records deliberately have none - would have come back
+ * empty. Records are therefore identified by id, and hasInlineSecrets
+ * distinguishes the two shapes.
+ */
+function loadStored(): StoredPool {
+  if (typeof window === 'undefined') return { keys: [], activeKeyId: null };
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) return { keys: [], activeKeyId: null };
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
+    if (!parsed || typeof parsed !== 'object') return { keys: [], activeKeyId: null };
+
+    const record = parsed as { keys?: unknown; activeKeyId?: unknown };
+    if (!Array.isArray(record.keys)) return { keys: [], activeKeyId: null };
+
+    const keys = record.keys
       .filter(
         (k): k is GeminiKey =>
-          !!k && typeof k === 'object' && typeof (k as GeminiKey).apiKey === 'string',
+          !!k && typeof k === 'object' && typeof (k as GeminiKey).id === 'string',
       )
       // Keys saved before multi-provider support have no provider field.
       // They are Gemini keys: default them so an existing pool keeps working.
-      .map((k) => (k.provider ? k : { ...k, provider: 'gemini' }));
+      .map((k) => ({ ...k, provider: k.provider ?? 'gemini' }) as GeminiKey);
+
+    return {
+      keys,
+      activeKeyId: typeof record.activeKeyId === 'string' ? record.activeKeyId : null,
+    };
   } catch {
-    return [];
+    return { keys: [], activeKeyId: null };
   }
 }
 
+/** True when this pool still carries plaintext secrets in localStorage. */
+function hasInlineSecrets(keys: GeminiKey[]): boolean {
+  return keys.some((k) => typeof k.apiKey === 'string' && k.apiKey.length > 0);
+}
+
+/**
+ * Cached answer to "will the keychain actually take this?".
+ *
+ * Probed once. Re-asking on every keystroke in the add-key form would mean an
+ * IPC round trip per character.
+ */
+let keychainUsable: boolean | null = null;
+
+/**
+ * Persists both halves.
+ *
+ * With a usable keychain, localStorage receives metadata only. Without one the old
+ * plaintext behaviour is kept exactly, because degrading to what existed before
+ * beats losing the operator's keys.
+ */
 function save(keys: GeminiKey[], activeKeyId: string | null): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ keys, activeKeyId }));
-  } catch {
-    /* storage unavailable — keys stay in memory for this session only */
+
+  const { metadata, entries } = splitKeys(keys);
+
+  const writeLocal = (withSecrets: boolean) => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          keys: withSecrets ? keys : metadata,
+          activeKeyId,
+        }),
+      );
+    } catch {
+      // Storage unavailable: the keys stay in memory for this session only.
+    }
+  };
+
+  if (!usingKeychain()) {
+    keychainUsable = false;
+    writeLocal(true);
+    return;
   }
+
+  if (keychainUsable === false) {
+    // Probed once and unavailable. Deliberately NOT writing secrets here either:
+    // an earlier save may already have put them in localStorage, and writing them
+    // again would keep them there indefinitely.
+    writeLocal(false);
+    return;
+  }
+
+  // Fire and forget. In-memory state and the metadata are already correct, so the
+  // key works immediately; only the encrypted write is outstanding. If the app is
+  // killed first, the key shows as needing re-entry - a far better failure than
+  // having written the secret to disk in the clear.
+  void writeSecrets(entries).then((ok: boolean) => {
+    keychainUsable = ok;
+    writeLocal(!ok);
+  });
 }
 
 export const useGeminiKeyStore = create<GeminiKeyStore>((set, get) => {
@@ -153,19 +239,69 @@ export const useGeminiKeyStore = create<GeminiKeyStore>((set, get) => {
 
   configuredProviders: () => [...new Set(get().keys.map((k) => k.provider ?? 'gemini'))],
 
-  clearAll: () => persist([], null),
+  clearAll: () => {
+    // The keychain copy has to go too. Removing only the localStorage record
+    // would leave the encrypted blob sitting in the profile, which is the one
+    // thing "clear all keys" has to mean.
+    void clearSecrets();
+    persist([], null);
+  },
   };
 });
 
 /**
- * Rehydrates the key pool from localStorage.
+ * Rehydrates the key pool, reattaching secrets from the OS keychain.
  *
- * Mount once from `App`. Failures are non-fatal: the app simply starts with no
- * keys and the sidebar prompts for one.
+ * Mount once from `App`. Three shapes are handled, and telling them apart matters:
+ *
+ * - A plaintext pool from an earlier version. Migrated: secrets go to the keychain,
+ *   then the localStorage copy is rewritten without them.
+ * - A migrated pool, metadata only. Secrets come back from the keychain.
+ * - No keychain available. Everything stays in localStorage, as it always did.
+ *
+ * Failures are non-fatal throughout. A keychain that refuses, or a blob that will
+ * not decrypt, degrades to a pool that renders with keys needing re-entry - not a
+ * blank list, and not a thrown error.
  */
 export function useGeminiKeyPersistence(): void {
   useEffect(() => {
-    const keys = load();
-    useGeminiKeyStore.setState({ keys, hydrated: true });
+    let cancelled = false;
+
+    const apply = (keys: GeminiKey[], activeKeyId: string | null) => {
+      if (cancelled) return;
+      useGeminiKeyStore.setState({ keys, activeKeyId, hydrated: true });
+    };
+
+    void (async () => {
+      const stored = loadStored();
+
+      // No desktop shell, or no OS encryption behind it: nothing to reattach.
+      if (!usingKeychain() || !(await keychainAvailable())) {
+        apply(stored.keys, stored.activeKeyId);
+        return;
+      }
+
+      const entries = await readSecrets();
+      if (cancelled) return;
+
+      if (Object.keys(entries).length === 0 && hasInlineSecrets(stored.keys)) {
+        // First run with a keychain. save() writes the secrets to the keychain and
+        // rewrites the localStorage record without them, which is what actually
+        // removes the plaintext from disk.
+        save(stored.keys, stored.activeKeyId);
+        apply(stored.keys, stored.activeKeyId);
+        return;
+      }
+
+      apply(mergeKeys(stored.keys as never, entries), stored.activeKeyId);
+    })().catch(() => {
+      // A keychain call threw in a way its own catch did not cover. An empty pool
+      // is recoverable; a splash screen that never resolves is not.
+      if (!cancelled) useGeminiKeyStore.setState({ hydrated: true });
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 }

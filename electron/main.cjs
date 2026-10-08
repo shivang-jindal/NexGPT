@@ -31,8 +31,11 @@
 
 'use strict';
 
-const { app, BrowserWindow, shell, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, shell, dialog, ipcMain,
+  safeStorage,
+} = require('electron');
 const { spawn } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 const http = require('http');
 
@@ -322,6 +325,102 @@ if (!app.requestSingleInstanceLock()) {
 /* ------------------------------------------------------------------ */
 /* Minimal IPC for the preload bridge                                  */
 /* ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ */
+/* OS-keychain secret store                                             */
+/*                                                                         */
+/* Only secret material lives here. Labels and metadata stay in the       */
+/* renderer's localStorage so the key list renders without unlocking       */
+/* anything.                                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Slot names the renderer may use.
+ *
+ * A fixed allowlist rather than a prefix, because a prefix would let a
+ * compromised renderer read any file in the profile by choosing a name. This
+ * way the reachable set is exactly what is written here.
+const SECRET_SLOTS = new Set(['ai-provider-key']);
+
+/** Where the encrypted blobs live. Inside userData, never in the bundle. */
+const secretFile = (slot) => path.join(app.getPath('userData'), 'secrets', `${slot}.bin`);
+
+/**
+ * Rejects anything that is not an allowlisted slot.
+ *
+ * Checked even though the renderer already restricts itself, because this is the
+ * process that would actually write to disk.
+ */
+function assertSlot(slot) {
+  if (typeof slot !== 'string' || !SECRET_SLOTS.has(slot)) {
+    throw new Error('Unknown secret slot');
+  }
+}
+
+/**
+ * Whether the OS will actually protect what we hand it.
+ *
+ * Reported honestly rather than assumed: on Linux this is false without a
+ * keyring daemon, and the renderer needs to know so it can tell the operator.
+ */
+ipcMain.handle('secrets:available', () => safeStorage.isEncryptionAvailable());
+
+/**
+ * Encrypts a secret and writes it.
+ *
+ * Written with mode 0600 where the platform honours it. The directory is created
+ * here rather than assumed, because on a fresh profile it does not exist and a
+ * bare writeFile would fail.
+ */
+ipcMain.handle('secrets:set', (_event, slot, value) => {
+  assertSlot(slot);
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error('A non-empty string is required');
+  }
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('OS encryption is unavailable on this machine');
+  }
+  const file = secretFile(slot);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const blob = safeStorage.encryptString(value);
+  fs.writeFileSync(file, blob, { mode: 0o600 });
+  return true;
+});
+
+/**
+ * Reads and decrypts a secret.
+ *
+ * Returns null rather than throwing when the file is absent or undecryptable:
+ * "nothing stored" is a normal state the UI must handle, not an error. The
+ * renderer then falls back rather than being handed an error it cannot act on.
+ */
+ipcMain.handle('secrets:get', (_event, slot) => {
+  assertSlot(slot);
+  if (!safeStorage.isEncryptionAvailable()) return null;
+  const file = secretFile(slot);
+  if (!fs.existsSync(file)) return null;
+  try {
+    return safeStorage.decryptString(fs.readFileSync(file));
+  } catch {
+    // A different machine, a different Windows user, or a corrupted blob. The
+    // caller falls back; it must not be handed garbage.
+    return null;
+  }
+});
+
+/** Removes a stored secret. Safe to call when nothing is stored. */
+ipcMain.handle('secrets:delete', (_event, slot) => {
+  assertSlot(slot);
+  const file = secretFile(slot);
+  if (fs.existsSync(file)) fs.rmSync(file, { force: true });
+  return true;
+});
+
+/** Reports whether a slot holds something. Never the value. */
+ipcMain.handle('secrets:has', (_event, slot) => {
+  assertSlot(slot);
+  return fs.existsSync(secretFile(slot));
+});
 
 /** Reports whether the backend came up, so the UI can explain itself. */
 ipcMain.handle('desktop:backend-status', () => ({

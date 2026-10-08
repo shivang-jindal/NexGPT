@@ -89,7 +89,7 @@ jobs:
         # the working tree, so none of them can see that class of failure - which is
         # how four source files went untracked while the whole pipeline stayed green.
       - name: Remaining unit tests
-        run: npm run test:uploads && npm run test:rules && npm run test:rules:negative && npm run test:rules:vscode && npm run test:rules:wildcard && npm run test:sync:policy && npm run test:config && npm run test:scanner
+        run: npm run test:uploads && npm run test:rules && npm run test:rules:negative && npm run test:rules:vscode && npm run test:rules:wildcard && npm run test:sync:policy && npm run test:config && npm run test:scanner && npm run test:secrets
 
       - name: Build
         run: npm run build
@@ -99,39 +99,67 @@ jobs:
       - name: Confirm the bundle was scanned
         run: npm run scan:dist
 
-      # The API tests need the sidecar. Started here rather than in a unit job
-      # because they exercise the real HTTP surface.
-      - name: Start the sidecar
+      # The API tests need the sidecar, and the sidecar must not outlive its step.
+      #
+      # These were two separate steps and that was the bug. GitHub Actions tears
+      # down the previous step's process tree when that step ends, so the sidecar
+      # was killed between starting it and waiting for it. It never crashed, which
+      # is why stderr was empty, and the wait reported "did not become healthy"
+      # with nothing to look at.
+      #
+      # One step owns the whole lifecycle. On failure it prints BOTH streams - the
+      # boot banner goes to stdout, and printing only stderr hid it - plus the exit
+      # code and whether the process was still alive, so "killed" and "crashed"
+      # stop looking identical.
+      - name: Sidecar and upload API tests
         run: |
-          Start-Process -FilePath node `
+          $log = "$env:RUNNER_TEMP\sidecar.log"
+          $err = "$env:RUNNER_TEMP\sidecar.err"
+
+          $proc = Start-Process -FilePath node `
             -ArgumentList "sidecar/server.cjs" `
             -WindowStyle Hidden `
-            -RedirectStandardOutput "$env:RUNNER_TEMP\sidecar.log" `
-            -RedirectStandardError "$env:RUNNER_TEMP\sidecar.err"
+            -PassThru `
+            -RedirectStandardOutput $log `
+            -RedirectStandardError $err
 
-      - name: Wait for the backend
-        run: |
           $deadline = (Get-Date).AddSeconds(60)
+          $healthy = $false
           do {
             Start-Sleep -Seconds 2
             try {
               $r = Invoke-RestMethod http://127.0.0.1:3199/health -TimeoutSec 5
-              if ($r.ok) { "backend up"; exit 0 }
+              if ($r.ok) { $healthy = $true; break }
             } catch {}
           } while ((Get-Date) -lt $deadline)
-          Get-Content "$env:RUNNER_TEMP\sidecar.err" -ErrorAction SilentlyContinue
+
+          if (-not $healthy) {
+            "backend never became healthy"
+            "alive: $($proc.HasExited -eq $false)"
+            try { "exit code: $($proc.ExitCode)" } catch { "exit code: unknown" }
+            "--- stdout ---"
+            Get-Content $log -ErrorAction SilentlyContinue
+            "--- stderr ---"
+            Get-Content $err -ErrorAction SilentlyContinue
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            throw "sidecar did not become healthy"
+          }
+
+          "backend up"
+
+          try {
+            npm run test:uploads:api
+            if ($LASTEXITCODE -ne 0) { throw "upload API tests failed" }
+
+            npm run test:uploads:client
+            if ($LASTEXITCODE -ne 0) { throw "upload client contract failed" }
+          } finally {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          }
           throw "sidecar did not become healthy"
 
       # Both suites need the sidecar that is already running above. Kept as
       # separate steps so a failure names which half broke.
-      - name: Upload endpoint tests
-        run: npm run test:uploads:api
-
-      # Proves the renderer and the route agree on the given/family split and on
-      # what an absent operator name degrades to. The two halves were written
-      # independently, which is exactly why they need a shared test.
-      - name: Client/server upload contract
-        run: npm run test:uploads:client
 
       # A failure used to report only "the job failed", which made a timeout
       # indistinguishable from a test failure. The Node version and install size

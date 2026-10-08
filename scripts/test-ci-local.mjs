@@ -21,7 +21,8 @@
  * So this script performs the whole sequence, including the env step, against a
  * throwaway clone. If CI is going to fail, it should be able to fail here first.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import {
   existsSync,
   rmSync,
@@ -128,11 +129,12 @@ const SKIP_ENV = {
 };
 
 function runInClone(cmd) {
+  // No `shell: true`: the command is already a single string, and pairing that
+  // with an args array is what Node 24 deprecates as DEP0190.
   const r = spawnSync(process.platform === 'win32' ? 'cmd.exe' : 'sh', ['/c', cmd], {
     cwd: CLONE,
     encoding: 'utf8',
     env: { ...process.env, ...SKIP_ENV },
-    shell: true,
   });
   return { status: r.status, out: (r.stdout || '') + (r.stderr || '') };
 }
@@ -210,6 +212,88 @@ step('unit tests', () => runInClone('npm test').status);
 step('build (includes the dist secret scan)', () => runInClone('npm run build').status);
 step('scan:dist', () => runInClone('npm run scan:dist').status);
 
+/* -------------------------------------------------------------------------- */
+/* The server steps                                                        */
+/*                                                                            */
+/* CI starts the sidecar and runs the API suites against it. Reproducing only  */
+/* the gate chain missed exactly that, and the next CI failure landed there.    */
+/* -------------------------------------------------------------------------- */
+console.log('\n=== the sidecar and the upload API suites ===');
+// One phase, mirroring the fixed CI step. Running these as separate phases is
+// harmless locally but would not have reproduced the real failure, which came from
+// the sidecar not surviving between steps.
+let sidecarProc = null;
+
+/** Polls /health the way CI does, and reports why it gave up. */
+async function waitForHealth(timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let last = 'no attempt made';
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      const res = await fetch('http://127.0.0.1:3199/health', {
+        signal: AbortSignal.timeout(5000),
+      });
+      const body = await res.json();
+      if (body && body.ok) return { ok: true };
+      last = 'health returned ' + JSON.stringify(body);
+    } catch (err) {
+      last = err && err.name === 'TimeoutError' ? 'request timed out' : String(err && err.message);
+    }
+  }
+  return { ok: false, last };
+}
+
+/** First lines of a log, indented, so a failure is readable in the summary. */
+function show(text) {
+  return text.split(/\r?\n/).slice(0, 25).map((l) => '    ' + l).join('\n');
+}
+
+try {
+  const log = join(CLONE, 'sidecar.log');
+  const err = join(CLONE, 'sidecar.err');
+  sidecarProc = spawn(process.execPath, ['sidecar/server.cjs'], {
+    cwd: CLONE,
+    env: { ...process.env, ...SKIP_ENV },
+    detached: true,
+    stdio: ['ignore', fs.openSync(log, 'a'), fs.openSync(err, 'a')],
+  });
+  sidecarProc.unref();
+
+  const health = await waitForHealth(60_000);
+  if (health.ok) {
+    console.log('  ok    sidecar became healthy');
+  } else {
+    console.log('  FAIL  sidecar did not become healthy - last attempt: ' + health.last);
+    console.log('    alive: ' + (sidecarProc.exitCode === null));
+    console.log('  --- stdout ---');
+    console.log(show(readFileSync(log, 'utf8')));
+    console.log('  --- stderr ---');
+    console.log(show(readFileSync(err, 'utf8')));
+    failures++;
+  }
+
+  step('test:uploads:api', () => runInClone('npm run test:uploads:api').status);
+  step('test:uploads:client', () => runInClone('npm run test:uploads:client').status);
+} finally {
+  // Kill only what this script started.
+  //
+  // The earlier version used `taskkill /F /IM node.exe`, which kills every node
+  // process on the machine - including the harness running it. The run died at
+  // cleanup with exit 1 and truncated output, which reads as a test failure and
+  // was not one.
+  if (sidecarProc && sidecarProc.pid) {
+    try {
+      process.kill(-sidecarProc.pid);
+    } catch {
+      try {
+        process.kill(sidecarProc.pid);
+      } catch {
+        /* already gone */
+      }
+    }
+  }
+}
 console.log('\n=== result ===');
 if (failures === 0) {
   console.log('  the whole verify job passes against a clean clone,');
@@ -219,8 +303,34 @@ if (failures === 0) {
   console.log('  Do not push until this passes.');
 }
 
+/**
+ * Removes the clone, tolerating a child that has not finished dying.
+ *
+ * A single rmSync failed with EPERM: on Windows a file cannot be removed while
+ * any handle refers to it, and the detached sidecar still held its redirected
+ * stdout/stderr open. rmSync retries for sharing violations, but it cannot wait
+ * for an unrelated process to exit.
+ *
+ * A leftover temp directory is untidy rather than a failed run, so the last
+ * attempt only warns.
+ */
+async function removeClone(dir) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const waitMs of [0, 300, 1000, 2500]) {
+    if (waitMs) await sleep(waitMs);
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      return true;
+    } catch {
+      /* still held; try again */
+    }
+  }
+  console.log('  note  could not remove ' + dir + ' - it is still locked');
+  return false;
+}
+
 if (!process.argv.includes('--keep')) {
-  rmSync(CLONE, { recursive: true, force: true });
+  await removeClone(CLONE);
 } else {
   console.log(`\n  clone kept at ${CLONE}`);
 }
