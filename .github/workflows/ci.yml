@@ -38,11 +38,28 @@ jobs:
       # Replaces the committed .env.local, which must never exist in CI. Only
       # placeholder values are injected, so the guard sees a realistic shape
       # without any real credential being present.
+      #
+      # The leading blank line is load-bearing. `.env.example` does not end with a
+      # newline, so `Out-File -Append` would otherwise concatenate onto its last
+      # line - producing `VITE_FIREBASE_DATABASE_URL=VITE_SUPABASE_URL=https://...`
+      # and never setting VITE_SUPABASE_URL at all. That went unnoticed because
+      # the guard checks variable NAMES and never reads the values it was given.
+      #
+      # Firebase values use their real shapes so a second failure cannot hide behind
+      # a malformed placeholder.
       - name: Provide placeholder env for the guard
         run: |
           Copy-Item .env.example .env.local
+          "" | Out-File -Append .env.local
           "VITE_SUPABASE_URL=https://placeholderproject.supabase.co" | Out-File -Append .env.local
           "VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_placeholder_value_for_ci_only" | Out-File -Append .env.local
+          "VITE_FIREBASE_API_KEY=AIzaSyPLACEHOLDERvaluePLACEHOLDERvaluePLACEHOLDER00" | Out-File -Append .env.local
+          "VITE_FIREBASE_AUTH_DOMAIN=placeholderproject.firebaseapp.com" | Out-File -Append .env.local
+          "VITE_FIREBASE_PROJECT_ID=placeholderproject" | Out-File -Append .env.local
+          "VITE_FIREBASE_STORAGE_BUCKET=placeholderproject.firebasestorage.app" | Out-File -Append .env.local
+          "VITE_FIREBASE_MESSAGING_SENDER_ID=123456789012" | Out-File -Append .env.local
+          "VITE_FIREBASE_APP_ID=1:123456789012:web:placeholder" | Out-File -Append .env.local
+          "VITE_FIREBASE_DATABASE_URL=https://placeholderproject-default-rtdb.asia-southeast1.firebasedatabase.app" | Out-File -Append .env.local
 
       - name: Env guard
         run: npm run guard:env
@@ -117,6 +134,10 @@ jobs:
       # Delegates to a script rather than an inline node -e. The rules use a
       # $uid wildcard, which PowerShell and some CI shells will happily mangle
       # on the way to a command line. A file cannot be mangled.
+      # Called as `node scripts/...` rather than `npm run`. This job deliberately
+      # installs nothing - the rules checks use only Node builtins - so reaching for
+      # npm here would imply a dependency that does not exist, and any failure
+      # would read as a missing package rather than the real cause.
       - name: Validate rule files
         run: node scripts/validate-rules.mjs
 
@@ -125,6 +146,18 @@ jobs:
       # is easy to write as a test that quietly mutates nothing.
       - name: Prove the rule validator rejects broken rules
         run: node scripts/test-validator.mjs
+
+      # The rules and the sync code were written separately and drifted: the rules
+      # make `createdAt` immutable on the profile, while pushProfile sent a fresh
+      # timestamp on every call. Both suites exist because that drift was invisible -
+      # a rules denial looks exactly like success to the caller.
+      - name: Rules versus the code that writes them
+        run: node scripts/test-rules-vs-code.mjs
+
+      # Proves the wildcard-shape check can actually fail, and that deleting the
+      # profile block is caught. A check that cannot fail is not a check.
+      - name: Prove the wildcard invariant is enforced
+        run: node scripts/test-wildcard-invariant.mjs
 
   sync-policy:
     runs-on: windows-latest

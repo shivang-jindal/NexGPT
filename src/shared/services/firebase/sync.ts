@@ -55,15 +55,22 @@ function firestore(): Promise<typeof import('firebase/firestore')> {
 }
 
 /**
- * Adds the timestamp the security rules demand.
+ * Stamps a record with both timestamps.
  *
- * A real `Timestamp`, not `serverTimestamp()`: the rule reads
- * `request.resource.data.createdAt is timestamp`, and the rules require
- * `hasAll(['createdAt'])` on create. A string is denied outright.
+ * `createdAt` is passed in rather than generated, because it must be written
+ * exactly once. Generating it on every write made the field mean "last synced
+ * at", which is not what it is called and contradicts the profile rule that
+ * treats it as immutable.
+ *
+ * Both are real `Timestamp`s, not strings: the rules read
+ * `request.resource.data.createdAt is timestamp`, and a string is denied.
  */
-async function stamp(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const { Timestamp } = await firestore();
-  return { ...payload, createdAt: Timestamp.now() };
+function stamp(
+  payload: Record<string, unknown>,
+  createdAt: unknown,
+  updatedAt: unknown,
+): Record<string, unknown> {
+  return { ...payload, createdAt, updatedAt };
 }
 
 interface PendingWrite {
@@ -82,19 +89,39 @@ export async function pushSnapshot(
 ): Promise<{ written: number; removed: number }> {
   const { remote }: Partitioned = partition(snapshot);
   const { collection, deleteDoc, doc, getDocs, writeBatch } = await firestore();
+  const { Timestamp } = await firestore();
 
-  // Writes are collected as plain descriptors and committed in chunks. Building
-  // them against one long-lived batch reuses an already-committed batch.
+  const now = Timestamp.now();
+
+  // Existing documents are listed BEFORE writing, for two reasons: it answers
+  // "create or update?" so `createdAt` can be preserved, and the same listing
+  // drives deletion reconciliation, so this replaces a second round trip rather
+  // than adding one.
+  const existing = new Map<string, Map<string, unknown>>();
+  for (const key of Object.keys(remote)) {
+    if (isSingleton(key)) continue;
+    const snap = await getDocs(collection(db, 'users', uid, key));
+    const byId = new Map<string, unknown>();
+    for (const d of snap.docs) byId.set(d.id, (d.data() as Record<string, unknown>).createdAt);
+    existing.set(key, byId);
+  }
+
   const writes: PendingWrite[] = [];
   // Ids the local state still has, per collection, for deletion reconciliation.
   const keep = new Map<string, Set<string>>();
 
   for (const [key, value] of Object.entries(remote)) {
     if (isSingleton(key)) {
+      const prior = await getDocs(collection(db, 'users', uid, 'settings'));
+      const priorCreatedAt = prior.empty ? undefined : prior.docs[0].data().createdAt;
       writes.push({
         collection: 'settings',
         id: 'current',
-        data: await stamp(sanitise(value) as Record<string, unknown>),
+        data: stamp(
+          sanitise(value) as Record<string, unknown>,
+          priorCreatedAt ?? now,
+          now,
+        ),
       });
       continue;
     }
@@ -107,10 +134,16 @@ export async function pushSnapshot(
       if (!isUsableDocId(record.id)) continue;
       const id = record.id.trim();
       ids.add(id);
+      const priorCreatedAt = existing.get(key)?.get(id);
       writes.push({
         collection: key,
         id,
-        data: await stamp(sanitise(record) as Record<string, unknown>),
+        data: stamp(
+          sanitise(record) as Record<string, unknown>,
+          // Preserved on update so the field keeps meaning what it says.
+          priorCreatedAt ?? now,
+          now,
+        ),
       });
     }
     keep.set(key, ids);
@@ -129,10 +162,11 @@ export async function pushSnapshot(
   // record deleted on this device reappears from the other one on next pull.
   let removed = 0;
   for (const [collectionName, ids] of keep) {
-    const existing = await getDocs(collection(db, 'users', uid, collectionName));
-    for (const d of existing.docs) {
-      if (!ids.has(d.id)) {
-        await deleteDoc(d.ref);
+    const remoteIds = existing.get(collectionName);
+    if (!remoteIds) continue;
+    for (const remoteId of remoteIds.keys()) {
+      if (!ids.has(remoteId)) {
+        await deleteDoc(doc(db, 'users', uid, collectionName, remoteId));
         removed += 1;
       }
     }
@@ -175,19 +209,27 @@ export async function pushProfile(
   uid: string,
   profile: { email: string | null; displayName: string | null; photoURL: string | null },
 ): Promise<void> {
-  const { doc, setDoc } = await firestore();
+  const { doc, getDoc, setDoc, updateDoc } = await firestore();
   const { Timestamp } = await firestore();
-  await setDoc(
-    doc(db, 'users', uid),
-    {
-      uid,
-      email: profile.email,
-      displayName: profile.displayName,
-      photoURL: profile.photoURL,
-      createdAt: Timestamp.now(),
-    },
-    { merge: true },
-  );
+
+  const ref = doc(db, 'users', uid);
+  const fields = {
+    uid,
+    email: profile.email,
+    displayName: profile.displayName,
+    photoURL: profile.photoURL,
+  };
+
+  // The rules make `createdAt` immutable on update, so it must only ever be
+  // sent on create. Sending it unconditionally made every sign-in after the
+  // first fail the update path — and because this is awaited inside the pull
+  // try-block, that silently skipped the entire pull while reporting success.
+  const prior = await getDoc(ref);
+  if (prior.exists()) {
+    await updateDoc(ref, fields);
+  } else {
+    await setDoc(ref, { ...fields, createdAt: Timestamp.now() });
+  }
 }
 
 /* ---- wrappers that resolve the db themselves ----------------------------- */

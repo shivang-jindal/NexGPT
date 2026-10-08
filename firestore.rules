@@ -53,9 +53,16 @@ service cloud.firestore {
       return request.resource.data.size() < 1048576;
     }
 
-    // ---- the operator's own documents -------------------------------
+    // ---- the operator's own subcollections ---------------------------
     // Recursive wildcard: every collection under users/{uid} inherits these.
-    match /users/{uid}/{document=**} {
+    //
+    // Note the TWO path segments. `**` matches zero or more segments, so
+    // `/users/{uid}/{document=**}` also matches `users/{uid}` itself — the
+    // profile document. That silently defeated the profile rule below: rules are
+    // OR'd, so this block allowed any write that merely carried a timestamp
+    // `createdAt`, and the "createdAt is immutable" guarantee was illusory.
+    // Requiring a collection segment keeps the profile under its own rule.
+    match /users/{uid}/{collection}/{document=**} {
       allow get, list: if isOwner(uid);
       allow create, update: if isOwner(uid) && hasTimestampFields() && withinSizeLimit();
       allow delete: if isOwner(uid);

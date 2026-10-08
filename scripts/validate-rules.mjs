@@ -102,6 +102,41 @@ if (firestore) {
     /match \/users\/\{uid\}/.test(firestore),
     'firestore.rules scopes documents under users/{uid}',
   );
+  // The wildcard must require a collection segment.
+  //
+  // `**` matches ZERO or more segments, so `/users/{uid}/{document=**}` also
+  // matches the profile document at `users/{uid}`. Firestore allows a write when
+  // ANY matching rule allows it, so the wildcard's looser condition silently beat
+  // the profile rule and made its `createdAt == resource.data.createdAt` check
+  // decorative. Nothing caught it because the wildcard's shape was never asserted.
+  check(
+    /match \/users\/\{uid\}\/\{collection\}\/\{document=\*\*\}/.test(firestore),
+    'firestore.rules wildcard requires a collection segment, so it cannot override the profile rule',
+  );
+  check(
+    !/match \/users\/\{uid\}\/\{document=\*\*\}/.test(firestore),
+    'firestore.rules has no single-segment wildcard (it would match users/{uid} itself)',
+  );
+
+  // The profile block is what makes `createdAt` immutable. The wildcard cannot
+  // express that, and Firestore allows a write when ANY matching rule allows it,
+  // so with this block deleted the guarantee silently disappears.
+  //
+  // `test-rules-vs-code` evaluates the rule conditions but hardcodes them, so it
+  // catches the code drifting from the rules and not the rules drifting. Asserting
+  // the shape here is what covers that direction.
+  check(
+    /match \/users\/\{uid\} \{/.test(firestore),
+    'firestore.rules has a dedicated users/{uid} profile block',
+  );
+  check(
+    /request\.resource\.data\.createdAt == resource\.data\.createdAt/.test(firestore),
+    'firestore.rules keeps createdAt immutable on the profile',
+  );
+  check(
+    /request\.resource\.data\.uid == uid/.test(firestore),
+    'firestore.rules profile writes pin uid to the path segment',
+  );
   check(
     /request\.auth\.uid == uid/.test(firestore),
     'firestore.rules isOwner compares request.auth.uid to the path segment',
