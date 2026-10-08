@@ -89,7 +89,7 @@ jobs:
         # the working tree, so none of them can see that class of failure - which is
         # how four source files went untracked while the whole pipeline stayed green.
       - name: Remaining unit tests
-        run: npm run test:uploads && npm run test:rules && npm run test:rules:negative && npm run test:rules:vscode && npm run test:rules:wildcard && npm run test:sync:policy && npm run test:config
+        run: npm run test:uploads && npm run test:rules && npm run test:rules:negative && npm run test:rules:vscode && npm run test:rules:wildcard && npm run test:sync:policy && npm run test:config && npm run test:scanner
 
       - name: Build
         run: npm run build

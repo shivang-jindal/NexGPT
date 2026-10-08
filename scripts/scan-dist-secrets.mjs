@@ -45,6 +45,61 @@ const PATTERNS = [
  */
 const ALLOWED_SUBSTRINGS = [];
 
+/**
+ * Variables whose values are public by design.
+ *
+ * Each one needs the same justification in `guard-env.mjs`. The two gates
+ * disagreeing about what counts as public is worse than either being strict.
+ */
+const PUBLIC_BY_NAME = ['VITE_FIREBASE_API_KEY'];
+
+/**
+ * Reads the declared-public values from env files and the real environment.
+ *
+ * An absent `.env.local` simply grants no exemption, so the scan stays exactly
+ * as strict as it was before. Real environment variables win over files, as
+ * everywhere else in this repo.
+ */
+function loadPublicValues() {
+  const values = [];
+  for (const name of ['.env.local', '.env.production.local', '.env.production', '.env']) {
+    const file = join(ROOT, name);
+    if (!existsSync(file)) continue;
+    let text;
+    try {
+      text = readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
+    for (const rawLine of text.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const eq = line.indexOf('=');
+      if (eq === -1) continue;
+      const key = line.slice(0, eq).trim().replace(/^export\s+/, '');
+      if (!PUBLIC_BY_NAME.includes(key)) continue;
+      let value = line.slice(eq + 1).trim();
+      const quoted = value.match(/^(['"])([\s\S]*)\1$/);
+      if (quoted) value = quoted[2];
+      if (value) values.push(value);
+    }
+  }
+  for (const name of PUBLIC_BY_NAME) {
+    const value = (process.env[name] || '').trim();
+    if (value) values.push(value);
+  }
+  return values;
+}
+
+// Populated from the environment rather than hardcoded, so the exemption is
+// scoped to the one value that is public by design and cannot silently widen.
+for (const value of loadPublicValues()) {
+  // A short value would exempt too much of the bundle to be safe.
+  if (value.length >= 20 && !ALLOWED_SUBSTRINGS.includes(value)) {
+    ALLOWED_SUBSTRINGS.push(value);
+  }
+}
+
 if (!existsSync(DIST)) {
   console.error('  dist/ not found — run `npm run build` first.');
   process.exit(1);
