@@ -22,7 +22,7 @@ permissions:
 jobs:
   verify:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
 
     steps:
       - uses: actions/checkout@v4
@@ -32,8 +32,21 @@ jobs:
           node-version: 20
           cache: npm
 
+      # Puppeteer arrives transitively via whatsapp-web.js and downloads ~150 MB
+      # of Chromium; electron is a devDependency that downloads ~100 MB. Neither is
+      # used here - this job typechecks, tests and builds, and never launches a
+      # browser or an Electron window. Both honour an official skip variable.
+      #
+      # `esbuild` is deliberately NOT skipped: Vite needs that binary to build, so
+      # `--ignore-scripts` would be the wrong hammer here.
+      #
+      # `--no-audit --no-fund` only removes two network round trips.
       - name: Install
-        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+          PUPPETEER_SKIP_DOWNLOAD: "true"
+          PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
+        run: npm ci --no-audit --no-fund
 
       # Replaces the committed .env.local, which must never exist in CI. Only
       # placeholder values are injected, so the guard sees a realistic shape
@@ -114,6 +127,18 @@ jobs:
       - name: Client/server upload contract
         run: npm run test:uploads:client
 
+      # A failure used to report only "the job failed", which made a timeout
+      # indistinguishable from a test failure. The Node version and install size
+      # are the first things worth knowing when a step dies before producing
+      # output of its own.
+      - name: Diagnostics
+        if: failure()
+        run: |
+          "node: $(node --version)"
+          "npm:  $(npm --version)"
+          "platform: $env:OS"
+          "dist entries: $((Get-ChildItem dist -ErrorAction SilentlyContinue | Measure-Object).Count)"
+
       - name: Upload logs on failure
         if: failure()
         run: |
@@ -161,7 +186,7 @@ jobs:
 
   sync-policy:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -170,8 +195,21 @@ jobs:
           node-version: 20
           cache: npm
 
+      # Puppeteer arrives transitively via whatsapp-web.js and downloads ~150 MB
+      # of Chromium; electron is a devDependency that downloads ~100 MB. Neither is
+      # used here - this job typechecks, tests and builds, and never launches a
+      # browser or an Electron window. Both honour an official skip variable.
+      #
+      # `esbuild` is deliberately NOT skipped: Vite needs that binary to build, so
+      # `--ignore-scripts` would be the wrong hammer here.
+      #
+      # `--no-audit --no-fund` only removes two network round trips.
       - name: Install
-        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+          PUPPETEER_SKIP_DOWNLOAD: "true"
+          PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
+        run: npm ci --no-audit --no-fund
 
       # The instruction this guards is that the AI provider key pool is never
       # uploaded. `syncPolicy.ts` decides that, and these tests compile and
