@@ -39,9 +39,29 @@ export type FirebaseConfigResult =
   | { readonly ok: true; readonly config: FirebasePublicConfig }
   | { readonly ok: false; readonly reason: string; readonly missing: readonly string[] };
 
+type EnvSource = Record<string, string | undefined>;
+
+/**
+ * Where variable values come from.
+ *
+ * Defaults to Vite's inlined env. Overridable because this validation was
+ * untestable while it read `import.meta.env` directly — and untestable validation
+ * is how a regional Realtime Database URL came to be silently rejected: the
+ * only shape anyone had tried was the legacy one.
+ *
+ * `?? {}` matters. Under plain Node, where the compiled module is imported by
+ * `scripts/test-firebase-config.mjs`, `import.meta.env` does not exist.
+ */
+let envSource: EnvSource = (import.meta.env ?? {}) as EnvSource;
+
+/** Test seam. Pass null to go back to Vite's env. */
+export function setEnvSource(next: EnvSource | null): void {
+  envSource = next ?? ((import.meta.env ?? {}) as EnvSource);
+}
+
 /** Keys are trimmed and unquoted so a pasted `"..."` value still works. */
 function read(name: string): string {
-  const raw = (import.meta.env as Record<string, string | undefined>)[name];
+  const raw = envSource[name];
   return typeof raw === 'string' ? raw.trim().replace(/^["']|["']$/g, '') : '';
 }
 
@@ -98,11 +118,22 @@ export function getFirebaseConfig(): FirebaseConfigResult {
     };
   }
 
-  if (databaseURL && !/^https:\/\/[a-z0-9-]+\.firebasedatabase\.app\/?$/i.test(databaseURL)) {
+  // Both RTDB URL shapes exist:
+  //   https://<project>-default-rtdb.firebasedatabase.app            (legacy, us-central1)
+  //   https://<project>-default-rtdb.<region>.firebasedatabase.app  (any other region)
+  //
+  // The first version of this only accepted the legacy shape and silently
+  // rejected every regional database — which is most of them, including this
+  // project's, which lives in asia-southeast1. RTDB is optional, so the symptom
+  // was not an error but RTDB quietly never being available.
+  if (
+    databaseURL &&
+    !/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.firebasedatabase\.app\/?$/i.test(databaseURL)
+  ) {
     return {
       ok: false,
       reason:
-        'VITE_FIREBASE_DATABASE_URL does not look like a Realtime Database URL (expected https://<project>-default-rtdb.<region>.firebasedatabase.app).',
+        'VITE_FIREBASE_DATABASE_URL does not look like a Realtime Database URL (expected https://<project>-default-rtdb[.<region>].firebasedatabase.app).',
       missing: ['VITE_FIREBASE_DATABASE_URL'],
     };
   }

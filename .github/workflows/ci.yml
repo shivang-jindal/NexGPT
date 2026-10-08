@@ -149,3 +149,9 @@ jobs:
       # machine, which should not be buried among unrelated assertions.
       - name: Sync policy security tests
         run: npm run test:sync:policy
+
+      # Config validation, including both Realtime Database URL shapes. The
+      # regional form was silently rejected before this existed - and because
+      # RTDB is optional, the symptom was "RTDB never works" rather than an error.
+      - name: Firebase config validation tests
+        run: npm run test:config

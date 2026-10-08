@@ -23,13 +23,14 @@
     "scan:dist": "node scripts/scan-dist-secrets.mjs",
     "verify:package": "node scripts/verify-package.mjs",
     "test:uploads": "node scripts/test-uploads.mjs",
-    "test": "npm run test:uploads && npm run test:rules && npm run test:rules:negative && npm run test:sync:policy",
+    "test": "npm run test:uploads && npm run test:rules && npm run test:rules:negative && npm run test:sync:policy && npm run test:config",
     "test:rules": "node scripts/validate-rules.mjs",
     "test:rules:negative": "node scripts/test-validator.mjs",
     "test:uploads:client": "node scripts/test-upload-client.mjs",
     "test:uploads:api": "node scripts/test-upload-endpoint.mjs",
     "test:all": "npm run test:uploads && npm run test:rules && npm run test:rules:negative && npm run test:sync:policy && npm run test:uploads:api && npm run test:uploads:client",
-    "test:sync:policy": "node scripts/test-sync-policy.mjs"
+    "test:sync:policy": "node scripts/test-sync-policy.mjs",
+    "test:config": "node scripts/test-firebase-config.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",
