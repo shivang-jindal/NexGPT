@@ -36,7 +36,8 @@
     "test:tracked": "node scripts/test-tracked-files.mjs",
     "test:scanner": "node scripts/test-scanner-exemption.mjs",
     "test:ci": "node scripts/test-ci-local.mjs",
-    "test:secrets": "node scripts/test-secret-split.mjs"
+    "test:secrets": "node scripts/test-secret-split.mjs",
+    "test:ci:stray": "node scripts/test-stray-throw-guard.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",

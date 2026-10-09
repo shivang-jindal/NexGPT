@@ -218,81 +218,96 @@ step('scan:dist', () => runInClone('npm run scan:dist').status);
 /* CI starts the sidecar and runs the API suites against it. Reproducing only  */
 /* the gate chain missed exactly that, and the next CI failure landed there.    */
 /* -------------------------------------------------------------------------- */
-console.log('\n=== the sidecar and the upload API suites ===');
-// One phase, mirroring the fixed CI step. Running these as separate phases is
-// harmless locally but would not have reproduced the real failure, which came from
-// the sidecar not surviving between steps.
-let sidecarProc = null;
+console.log('\n=== the sidecar step, run exactly as CI runs it ===');
+//
+// This executes the `run:` body extracted from ci.yml, as PowerShell.
+//
+// The previous phase reimplemented the step in Node, which made a class of bug
+// invisible: a stray `throw` stranded at the end of the run block by a partial
+// block replacement. The harness ran the npm commands and reported green while CI
+// failed on a line the harness never executed.
 
-/** Polls /health the way CI does, and reports why it gave up. */
-async function waitForHealth(timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  let last = 'no attempt made';
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 1000));
-    try {
-      const res = await fetch('http://127.0.0.1:3199/health', {
-        signal: AbortSignal.timeout(5000),
-      });
-      const body = await res.json();
-      if (body && body.ok) return { ok: true };
-      last = 'health returned ' + JSON.stringify(body);
-    } catch (err) {
-      last = err && err.name === 'TimeoutError' ? 'request timed out' : String(err && err.message);
-    }
+/**
+ * Pulls a step's `run:` body out of the workflow, dedented.
+ *
+ * A literal block (`run: |`) keeps its indentation, and the body ends at the first
+ * line indented no further than the `run:` key itself.
+ */
+function stepBody(name) {
+  const src = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8').replace(/\r\n/g, '\n');
+  const all = src.split('\n');
+  const at = all.findIndex((l) => l.trim() === '- name: ' + name);
+  if (at === -1) throw new Error('step not found in ci.yml: ' + name);
+  const runAt = all.findIndex((l, i) => i > at && l.trim() === 'run: |');
+  if (runAt === -1) throw new Error('no literal run: block in step: ' + name);
+  const indent = all[runAt].search(/\S/);
+  const out = [];
+  for (let i = runAt + 1; i < all.length; i++) {
+    if (all[i].trim() === '') { out.push(''); continue; }
+    if (all[i].search(/\S/) <= indent) break;
+    // Strip the block indentation plus the two spaces YAML adds under it.
+    out.push(all[i].slice(indent + 2));
   }
-  return { ok: false, last };
+  return out.join('\n');
 }
 
-/** First lines of a log, indented, so a failure is readable in the summary. */
-function show(text) {
-  return text.split(/\r?\n/).slice(0, 25).map((l) => '    ' + l).join('\n');
-}
+const SIDECAR_STEP = 'Sidecar and upload API tests';
 
 try {
-  const log = join(CLONE, 'sidecar.log');
-  const err = join(CLONE, 'sidecar.err');
-  sidecarProc = spawn(process.execPath, ['sidecar/server.cjs'], {
-    cwd: CLONE,
-    env: { ...process.env, ...SKIP_ENV },
-    detached: true,
-    stdio: ['ignore', fs.openSync(log, 'a'), fs.openSync(err, 'a')],
-  });
-  sidecarProc.unref();
+  const script = stepBody(SIDECAR_STEP);
 
-  const health = await waitForHealth(60_000);
-  if (health.ok) {
-    console.log('  ok    sidecar became healthy');
+  // A structural check first, because the bug that started this was structural:
+  // an orphaned statement at the end of the block. A `run:` body ending in
+  // anything but a closing brace is almost always a partial replacement.
+  const tail = script.trimEnd().split('\n').pop().trim();
+  if (tail === '}') {
+    console.log('  ok    the step ends with its finally block');
   } else {
-    console.log('  FAIL  sidecar did not become healthy - last attempt: ' + health.last);
-    console.log('    alive: ' + (sidecarProc.exitCode === null));
-    console.log('  --- stdout ---');
-    console.log(show(readFileSync(log, 'utf8')));
-    console.log('  --- stderr ---');
-    console.log(show(readFileSync(err, 'utf8')));
+    console.log('  FAIL  the step does not end with a closing brace: ' + JSON.stringify(tail));
     failures++;
   }
 
-  step('test:uploads:api', () => runInClone('npm run test:uploads:api').status);
-  step('test:uploads:client', () => runInClone('npm run test:uploads:client').status);
-} finally {
-  // Kill only what this script started.
-  //
-  // The earlier version used `taskkill /F /IM node.exe`, which kills every node
-  // process on the machine - including the harness running it. The run died at
-  // cleanup with exit 1 and truncated output, which reads as a test failure and
-  // was not one.
-  if (sidecarProc && sidecarProc.pid) {
-    try {
-      process.kill(-sidecarProc.pid);
-    } catch {
-      try {
-        process.kill(sidecarProc.pid);
-      } catch {
-        /* already gone */
-      }
-    }
+  // RUNNER_TEMP must exist before the step redirects into it.
+  const runnerTemp = join(CLONE, 'runner-temp');
+  fs.mkdirSync(runnerTemp, { recursive: true });
+
+  const ps1 = join(CLONE, 'sidecar-step.ps1');
+  writeFileSync(ps1, script, 'utf8');
+
+  const win = process.platform === 'win32';
+  const runner = process.env.WEXGPT_PS || (win ? 'powershell.exe' : 'pwsh');
+  const args = win ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1] : [ps1];
+  const r = spawnSync(runner, args, {
+    cwd: CLONE,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      ...SKIP_ENV,
+      RUNNER_TEMP: runnerTemp,
+    },
+    timeout: 180_000,
+  });
+
+  const outText = String(r.stdout || '').trim();
+  const errText = String(r.stderr || '').trim();
+  if (outText) {
+    console.log('  --- step output (tail) ---');
+    console.log(outText.split(/\r?\n/).slice(-12).map((l) => '    ' + l).join('\n'));
   }
+  if (errText) {
+    console.log('  --- step stderr (tail) ---');
+    console.log(errText.split(/\r?\n/).slice(-12).map((l) => '    ' + l).join('\n'));
+  }
+
+  if (r.status === 0) {
+    console.log('  ok    the sidecar step exited 0');
+  } else {
+    console.log('  FAIL  the sidecar step exited ' + r.status + (r.signal ? ' (signal ' + r.signal + ')' : ''));
+    failures++;
+  }
+} catch (err) {
+  console.log('  FAIL  could not run the sidecar step: ' + (err && err.message));
+  failures++;
 }
 console.log('\n=== result ===');
 if (failures === 0) {

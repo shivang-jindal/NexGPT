@@ -156,10 +156,6 @@ jobs:
           } finally {
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
           }
-          throw "sidecar did not become healthy"
-
-      # Both suites need the sidecar that is already running above. Kept as
-      # separate steps so a failure names which half broke.
 
       # A failure used to report only "the job failed", which made a timeout
       # indistinguishable from a test failure. The Node version and install size
