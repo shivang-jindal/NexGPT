@@ -20,6 +20,7 @@
  */
 
 import { getStorageScope } from '@/shared/store/storageScope';
+import { firebaseIdToken } from '@/shared/services/firebase';
 
 /** Where the renderer finds the sidecar. Loopback only; never a remote host. */
 const BACKEND_PORT = Number(import.meta.env.VITE_SIDECAR_PORT || 3199);
@@ -30,6 +31,14 @@ const BASE = `http://127.0.0.1:${BACKEND_PORT}`;
 const OPERATOR_ID_KEY = 'nexgpt::operator-id';
 
 export interface StoredScreenshot {
+  /**
+   * Whether the sidecar verified the uid from an ID token.
+   *
+   * False while the sidecar has no project configured and falls back to the
+   * header. Worth surfacing rather than assuming: "filed under your account" and
+   * "filed under the account you claimed" are different claims.
+   */
+  verified: boolean;
   /** Server-assigned filename. This is the only name that exists on disk. */
   name: string;
   size: number;
@@ -119,6 +128,21 @@ export async function uploadScreenshot(
     'x-nexgpt-given': given,
     'x-nexgpt-family': family,
   };
+
+  // A bearer token when there is a signed-in user to get one from. The sidecar
+  // derives the uid from its verified claims, so this is what makes the filename
+  // namespace provably the operator's rather than merely claimed to be.
+  //
+  // Failure here is tolerated rather than fatal: an upload should not stall on a
+  // network round trip, and a sidecar with no FIREBASE_PROJECT_ID still accepts the
+  // header. A sidecar WITH verification configured will reject it, which is the
+  // correct outcome - better a visible refusal than an unverified uid.
+  try {
+    const token = await firebaseIdToken();
+    if (token) headers.Authorization = 'Bearer ' + token;
+  } catch {
+    /* no token available; the sidecar will decide whether that is acceptable */
+  }
   // Set explicitly rather than relying on the Blob's type. The server sniffs
   // magic bytes regardless and ignores this for the extension, but declaring it
   // keeps intermediaries honest.
@@ -163,5 +187,6 @@ export async function uploadScreenshot(
     size: typeof record.size === 'number' ? record.size : file.size,
     seq: typeof record.seq === 'number' ? record.seq : 0,
     storedAt: typeof record.storedAt === 'string' ? record.storedAt : '',
+    verified: record.verified === true,
   };
 }

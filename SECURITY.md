@@ -76,17 +76,33 @@ single-operator desktop app on your own machine that is defensible, but it is no
 encrypted at rest. The stronger answer is the OS keychain via the main process;
 that is not implemented.
 
-**The `uid` header on `POST /api/uploads` is still not verified server-side.**
+**The upload uid is verified only once `FIREBASE_PROJECT_ID` is set.**
 
-The renderer now sends the signed-in account's real uid, so the client has no
-reason to lie and files land under the right namespace. That is a genuine
-improvement, and it is not verification: the sidecar accepts whatever uid it is
-handed.
+Without it the sidecar has nothing to verify a token against, so it falls back to
+the `x-nexgpt-uid` header - the same behaviour as before this change. The response
+carries `verified: false` so the client can tell the two cases apart; an unverified
+uid is never reported as authenticated.
 
-Closing it properly means the sidecar verifying an ID token — signed by Google,
-checked for the right audience, expiry and issuer — and taking the uid from the
-verified claims rather than the header. Until that exists, do not expose the
-sidecar beyond loopback and treat any uid as untrusted.
+With `FIREBASE_PROJECT_ID` set, `sidecar/authVerify.cjs` verifies the renderer's
+Firebase ID token before deriving the uid:
+
+- RS256 signature against Google's published certificates, with `alg` pinned to
+  RS256 so an `alg: none` or HMAC token is refused outright
+- `aud` matching the project, and `iss` matching securetoken.google.com/<project>
+- `exp` in the future, with 30 seconds of clock skew tolerated
+- a non-empty `sub`, which becomes the uid
+
+A header that disagrees with the verified token is rejected rather than silently
+corrected, because a mismatch means the client and the session have drifted apart.
+
+The project id is read from `FIREBASE_PROJECT_ID` only, never from
+`VITE_FIREBASE_PROJECT_ID`. Enabling signature verification is a security-relevant
+mode switch, and a `VITE_` value is inlined into the browser bundle - inferring the
+switch from it means a UI config edit or a CI placeholder could change it. That was
+not hypothetical: CI wrote a placeholder project id, which switched verification on
+and refused every header-only upload.
+
+If it is not set, do not expose the sidecar beyond loopback.
 
 **The release build is unsigned**, so Windows SmartScreen warns on first run.
 

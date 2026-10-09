@@ -18,6 +18,7 @@ const express = require('express');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { buildScreenshotName, sniffExtension, nextSequence, UID_RE } = require('./uploads.cjs');
+const { resolveOperator, verificationEnabled } = require('./authVerify.cjs');
 
 /** Bytes. Slightly above the 10 MB the UI advertises, to reject early with a clear message. */
 const MAX_BYTES = 12 * 1024 * 1024;
@@ -54,12 +55,25 @@ function createUploadRouter({ uploadsDir, countersDir }) {
           return res.status(400).json({ error: 'Too small to be an image.' });
         }
 
-        // The uid identifies whose store this is. Today the app is
-        // single-operator and the renderer supplies it; once sign-in is wired to
-        // the token, this must come from the verified identity instead.
-        const uid = String(req.get('x-nexgpt-uid') || '').trim();
+        // The uid comes from a verified Firebase ID token, not from a header.
+        //
+        // With no FIREBASE_PROJECT_ID there is nothing to verify against, so the header
+        // is used exactly as before and the operator is reported as unverified.
+        // Refusing every upload instead would make a fresh checkout unusable - but the
+        // response must not claim the caller was authenticated when it was not.
+        const operator = await resolveOperator(req);
+
+        const uid = operator.uid || '';
         if (!UID_RE.test(uid)) {
-          return res.status(401).json({ error: 'A valid operator uid is required.' });
+          const detail = verificationEnabled()
+            ? 'A valid Firebase ID token is required.'
+            : 'A valid operator uid is required.';
+          return res.status(401).json({
+            error: detail,
+            // Distinguishes "nothing was sent" from "what was sent did not verify".
+            reason: operator.reason || 'no operator uid',
+            verified: operator.verified,
+          });
         }
 
         const ext = sniffExtension(buf);
@@ -100,6 +114,9 @@ function createUploadRouter({ uploadsDir, countersDir }) {
           size: buf.length,
           seq,
           storedAt: dest,
+          // Whether the uid was proven or merely accepted. Surfaced so the client
+          // can tell the operator which of the two happened.
+          verified: operator.verified,
         });
       } catch (err) {
         // Never echo the buffer, the path, or the exception's internals.

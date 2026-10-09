@@ -146,6 +146,32 @@ export async function currentUser(): Promise<User | null> {
 }
 
 /**
+ * The current user's ID token, or null when signed out.
+ *
+ * This is the credential the sidecar verifies to decide whose store an upload
+ * belongs to. Resolving it needs the auth instance, so it is async; callers that
+ * cannot await should treat the absence of a token as "unverified" rather than
+ * blocking on it.
+ *
+ * Not persisted anywhere. A token is a bearer credential valid for about an hour,
+ * and caching one to localStorage would put it in plaintext on disk — the same
+ * problem the OS keychain work removed for the AI keys.
+ */
+export async function firebaseIdToken(): Promise<string | null> {
+  // `currentUser` is async because the auth instance is reached through a dynamic
+  // import now, so this awaits a client it has not necessarily loaded yet.
+  const user = await currentUser();
+  if (!user) return null;
+  try {
+    // Force a refresh when the cached copy is stale, so a long-lived session does
+    // not start presenting an expired token and getting 401s.
+    return await user.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Display name parts, for the screenshot filename convention.
  *
  * Prefers the ID token claims `given_name` / `family_name`, which Google

@@ -1,5 +1,16 @@
 # Firebase rules — what goes where, and why
 
+## Also set this, in the repo .env.local
+
+```bash
+# Server-side. Switching this on makes the backend verify Firebase ID tokens, so
+# the upload namespace comes from a proven identity instead of a client header.
+FIREBASE_PROJECT_ID=nexworkgpt
+```
+
+Separate from `VITE_FIREBASE_PROJECT_ID` on purpose; see `.env.example`. Rebuild
+after editing, because `import.meta.env` is inlined at build time.
+
 Two rule languages, two separate consoles. **Setting Firestore rules does
 nothing for RTDB**, and the failure mode is dangerous: RTDB ships with test-mode
 rules that grant the entire database to the world.

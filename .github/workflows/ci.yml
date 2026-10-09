@@ -89,7 +89,8 @@ jobs:
         # the working tree, so none of them can see that class of failure - which is
         # how four source files went untracked while the whole pipeline stayed green.
       - name: Remaining unit tests
-        run: npm run test:uploads && npm run test:rules && npm run test:rules:negative && npm run test:rules:vscode && npm run test:rules:wildcard && npm run test:sync:policy && npm run test:config && npm run test:scanner && npm run test:secrets
+        run: npm run test:uploads && npm run test:rules && npm run test:rules:negative && npm run test:rules:vscode && npm run test:rules:wildcard && npm run test:sync:policy && npm run test:config && npm run test:scanner && npm run test:secrets && npm run test:auth:token
+
 
       - name: Build
         run: npm run build
@@ -98,6 +99,16 @@ jobs:
       # caching artefact.
       - name: Confirm the bundle was scanned
         run: npm run scan:dist
+
+      # Starts its own sidecar on a second port with FIREBASE_PROJECT_ID set, so the
+      # header fallback is provably shut off. The upload suite above runs without a
+      # project id and therefore cannot show that enforcement works - only that it
+      # stays out of the way.
+      #
+      # Placed after the build so it does not depend on how the sidecar behaves when
+      # dist/ is missing.
+      - name: Upload auth is enforced when configured
+        run: npm run test:auth:enforced
 
       # The API tests need the sidecar, and the sidecar must not outlive its step.
       #

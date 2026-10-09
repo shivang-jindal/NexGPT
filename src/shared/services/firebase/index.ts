@@ -31,6 +31,7 @@ export {
   signOut,
   onAuthChange,
   currentUser,
+  firebaseIdToken,
   userNameParts,
   AuthError,
 } from './auth';
