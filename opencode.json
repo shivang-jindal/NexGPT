@@ -1,0 +1,47 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // Why this file exists
+  //
+  // It adds the Supabase MCP server so the agent can inspect the project's real
+  // database - tables, migrations, SQL - instead of guessing at it from the code.
+  //
+  // ## An honest note about what this will and will not buy us
+  //
+  // Supabase is currently OPTIONAL INFRASTRUCTURE in NexGPT, not the live store.
+  // The live path is Firebase: Auth, Firestore and RTDB. What Supabase has today:
+  //
+  //   - src/shared/services/supabase/*  - env resolution, a client, a health probe
+  //   - src/shared/services/supabase/types.ts - explicitly says "There are
+  //     deliberately no tables here yet", and documents that supabase.from('anything')
+  //     will therefore FAIL
+  //   - no .sql files, no migrations, no schema has ever been applied
+  //   - sidecar/supabase.cjs - a read-only configuration report and connection probe
+  //
+  // So connecting this server lets us READ the Supabase project and apply
+  // migrations to it. It will not let us verify sign-in, sync, the security rules,
+  // or the packaged app - those all live on Firebase.
+  //
+  // If the plan is to keep Firebase as the backend, this server is of limited value
+  // and can stay connected or be removed freely. If the plan is to move relational
+  // data to Supabase later, this is how that work gets done without hand-editing
+  // dashboard SQL.
+  //
+  // ## Secrets
+  //
+  // Nothing secret is written here. Authentication is OAuth, handled by OpenCode, and
+  // the resulting credentials are stored outside this file. Do not add a
+  // SUPABASE_SERVICE_ROLE_KEY to this config - it would bypass Row Level Security.
+  //
+  // `disabled` is absent, so the server connects automatically on start. Use /mcps
+  // inside OpenCode to sign in.
+
+  "mcp": {
+    "servers": {
+      "supabase": {
+        "type": "remote",
+        "url": "https://mcp.supabase.com/mcp"
+      }
+    }
+  }
+}
