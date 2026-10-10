@@ -8,6 +8,9 @@ The UI is a Vite + React SPA; a Node sidecar holds the disk-backed store, the
 WhatsApp bridge and any privileged integrations. In the packaged app the sidecar
 runs inside the Electron process, so the whole thing is one install.
 
+**Start here:** [DESKTOP.md](DESKTOP.md) — how to run the packaged app, where its
+data lives on your machine, and what is and is not deployed to Firebase.
+
 ---
 
 ## Quick start
