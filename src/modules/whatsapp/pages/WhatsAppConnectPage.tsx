@@ -24,6 +24,21 @@ import {
 import { fetchInbound } from '../bridge';
 import { cn } from '@/shared/utils/cn';
 
+/**
+ * True when running as the packaged desktop app rather than from source.
+ *
+ * The two cases need different wording. Installed, the messaging engine is started by
+ * the app itself and the user must never be told to open a terminal — telling someone
+ * who installed a desktop app to run npm was the wrong instruction, not merely
+ * inconvenient. From source there is genuinely no other way to start it.
+ */
+const isPackaged =
+  typeof window !== 'undefined' &&
+  // The name must match electron/preload.cjs, which exposes `workosDesktop`. Guessing
+  // at a different global would silently evaluate false and put the npm instruction
+  // back on the installed app's screen.
+  Boolean((window as unknown as { workosDesktop?: { isDesktop?: boolean } }).workosDesktop?.isDesktop);
+
 const STATE_TONE: Record<BridgeStatus['state'], string> = {
   ready: 'text-ink-500',
   authenticated: 'text-ink-500',
@@ -167,7 +182,9 @@ export const WhatsAppConnectPage: React.FC = () => {
             ) : (
               <p className="mt-1 text-xs text-ink-500">
                 {state === 'unavailable'
-                  ? 'Start the bridge in a second terminal: npm run sidecar'
+                  ? isPackaged
+                    ? 'The messaging engine is starting. It usually takes a few seconds.'
+                    : 'The messaging engine is not running. Start it with: npm run sidecar'
                   : 'No account linked on this machine.'}
               </p>
             )}
@@ -200,30 +217,36 @@ export const WhatsAppConnectPage: React.FC = () => {
           <div className="mt-4 rounded-xl border border-white/[0.12] bg-white/[0.08] p-4">
             <p className="flex items-center gap-2 text-sm font-semibold text-ink-700">
               <Terminal className="h-4 w-4" />
-              The bridge is not running
+              The messaging engine is not running
             </p>
             <p className="mt-1.5 text-sm text-ink-700">
-              Open a second terminal in the project folder and run:
+              {isPackaged
+                ? 'This should start by itself. If it does not, close NexGPT completely and open it again — the engine is started when the app launches, and stopped when it closes.'
+                : 'You are running from source, so the engine is not started automatically. Open a second terminal in the project folder and run:'}
             </p>
-            <div className="mt-2 flex items-center gap-2">
-              <code className="flex-1 rounded-lg bg-surface px-3 py-2 font-mono text-xs text-ink-800">
-                npm run sidecar
-              </code>
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText('npm run sidecar');
-                  setCopied(true);
-                  window.setTimeout(() => setCopied(false), 1500);
-                }}
-                className="rounded-lg border border-white/[0.14] bg-surface p-2 text-ink-700 hover:bg-white/[0.10]"
-                aria-label="Copy command"
-              >
-                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-              </button>
-            </div>
+            {!isPackaged ? (
+              <div className="mt-2 flex items-center gap-2">
+                <code className="flex-1 rounded-lg bg-surface px-3 py-2 font-mono text-xs text-ink-800">
+                  npm run sidecar
+                </code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText('npm run sidecar');
+                    setCopied(true);
+                    window.setTimeout(() => setCopied(false), 1500);
+                  }}
+                  className="rounded-lg border border-white/[0.14] bg-surface p-2 text-ink-700 hover:bg-white/[0.10]"
+                  aria-label="Copy command"
+                >
+                  {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                </button>
+              </div>
+            ) : null}
             <p className="mt-2 text-xs text-ink-700">
-              This page will pick it up automatically — no reload needed.
+              {isPackaged
+                ? 'Nothing to install and no commands to run — the engine ships inside the app.'
+                : 'This page will pick it up automatically — no reload needed.'}
             </p>
           </div>
         ) : null}

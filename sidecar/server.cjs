@@ -41,6 +41,7 @@ const { packaged, dataDir: DATA_DIR, authDir: AUTH_DIR, configFile: CONFIG_FILE,
 // configuration. Real environment variables always win, and no env file is
 // ever shipped inside the application.
 const { createUploadRouter } = require('./uploadRoute.cjs');
+const autoReply = require('./autoReply.cjs');
 const supabase = require('./supabase.cjs');
 supabase.loadEnvFiles(ROOT, paths);
 
@@ -410,6 +411,144 @@ let pushName = null;
 let me = null;
 let starting = false;
 
+/* ------------------------------------------------------------------------ */
+/* Auto-reply                                                                */
+/* ------------------------------------------------------------------------ */
+
+// Rules live in the sidecar's own config file rather than in the renderer's local
+// storage, because the decision happens here: an inbound message arrives on this
+// process, and by the time the renderer learns about it the reply must already have
+// gone out. Keeping the rules in the UI store would mean an unanswered message every
+// time the app is closed.
+
+const AUTO_REPLY_FILE = path.join(DATA_DIR, 'auto-reply.json');
+
+/** `phone -> epoch ms` of the last auto-reply, for cooldown accounting. */
+const autoReplyRecent = new Map();
+
+function loadAutoReply() {
+  try {
+    if (!fs.existsSync(AUTO_REPLY_FILE)) return { enabled: false, rules: [] };
+    const raw = JSON.parse(fs.readFileSync(AUTO_REPLY_FILE, 'utf8'));
+    return {
+      enabled: Boolean(raw.enabled),
+      rules: autoReply.sanitiseRules(raw.rules),
+    };
+  } catch (err) {
+    // A corrupt file must not stop the app booting. Silence is the safe failure: an
+    // unreadable config should not silently stop replying to customers either, so log
+    // it and carry on with auto-reply off, which the operator can see and fix.
+    console.error(`[auto-reply] could not read ${AUTO_REPLY_FILE}: ${err.message}`);
+    return { enabled: false, rules: [] };
+  }
+}
+
+function saveAutoReply(config) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(
+    AUTO_REPLY_FILE,
+    JSON.stringify({ enabled: Boolean(config.enabled), rules: config.rules ?? [] }, null, 2),
+    'utf8',
+  );
+}
+
+let autoReplyConfig = loadAutoReply();
+
+/**
+ * Applies the rules to one inbound message and sends at most one reply.
+ *
+ * Every failure path is swallowed on purpose: an auto-reply that throws must not take
+ * down the WhatsApp socket or block the inbound log. A reply that fails to send is
+ * recorded so the UI can show it rather than vanishing.
+ */
+async function maybeAutoReply(msg) {
+  const decision = autoReply.decide(
+    {
+      from: msg.from,
+      body: msg.body,
+      type: msg.type,
+      fromMe: Boolean(msg.fromMe),
+      rules: autoReplyConfig.rules,
+    },
+    {
+      enabled: autoReplyConfig.enabled,
+      recent: Object.fromEntries(autoReplyRecent),
+    },
+  );
+
+  if (!decision.reply) return null;
+
+  try {
+    const c = client;
+    if (!c || c.state !== 'CONNECTED') {
+      appendAutoReplyLog({ ...summarise(msg), sent: false, error: 'WhatsApp not connected' });
+      return null;
+    }
+
+    const digits = String(msg.from).replace(/\D/g, '');
+    const jid = digits.includes('@') ? digits : `${digits}@c.us`;
+    const sent = await c.sendMessage(jid, decision.reply);
+
+    const phone = digits;
+    autoReplyRecent.set(phone, Date.now());
+
+    appendAutoReplyLog({
+      ...summarise(msg),
+      sent: true,
+      reply: decision.reply,
+      ruleId: decision.rule ? decision.rule.id : null,
+      id: sent?.id?._serialized ?? null,
+    });
+
+    return decision.reply;
+  } catch (err) {
+    appendAutoReplyLog({ ...summarise(msg), sent: false, error: err?.message ?? 'Send failed.' });
+    return null;
+  }
+}
+
+function summarise(msg) {
+  return {
+    from: msg.from,
+    body: msg.body,
+    ruleId: null,
+    reply: null,
+    sent: false,
+    at: new Date().toISOString(),
+  };
+}
+
+/** Append-only log so the UI can show what the engine answered, and what it could not. */
+function appendAutoReplyLog(entry) {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.appendFileSync(AUTO_REPLY_FILE + '.log', `${JSON.stringify(entry)}\n`, 'utf8');
+  } catch {
+    /* logging must never break the socket */
+  }
+}
+
+function readAutoReplyLog(limit = 100) {
+  const logFile = AUTO_REPLY_FILE + '.log';
+  try {
+    if (!fs.existsSync(logFile)) return [];
+    const lines = fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean);
+    return lines
+      .slice(-limit)
+      .reverse()
+      .map((l) => {
+        try {
+          return JSON.parse(l);
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 async function getClient() {
   if (client) return client;
 
@@ -424,10 +563,21 @@ async function getClient() {
     throw err;
   }
 
-  // Chromium's profile holds a locked SQLite cache that crashes Vite's watcher
-  // with EBUSY if it lives inside the project, so it goes to the temp dir.
-  const PROFILE_DIR = path.join(os.tmpdir(), 'workos-whatsapp-profile');
-  if (!fs.existsSync(PROFILE_DIR)) fs.mkdirSync(PROFILE_DIR, { recursive: true });
+  // The Chromium profile lives at <AUTH_DIR>/<clientId>, chosen by LocalAuth itself.
+  //
+  // An earlier version passed `puppeteer.userDataDir` pointing at a temp directory,
+  // to keep the profile out of the project (its locked SQLite cache crashes Vite's
+  // watcher with EBUSY). LocalAuth refuses that outright:
+  //
+  //     LocalAuth is not compatible with a user-supplied userDataDir.
+  //
+  // so pairing failed on every attempt with state 'error' and no QR. The concern is
+  // still valid but already handled - AUTH_DIR is already outside the project, in the
+  // app's own user data directory. Letting LocalAuth own the path removes the conflict
+  // and keeps the session beside its auth files, which is where a relink expects it.
+  //
+  // Just ensure the parent exists so LocalAuth can create the per-client directory.
+  fs.mkdirSync(AUTH_DIR, { recursive: true });
 
   // Locate a Chromium to drive. This matters most in the packaged desktop app,
   // where Puppeteer's own ~150 MB download is not present on the user's
@@ -445,7 +595,7 @@ async function getClient() {
     puppeteer: {
       headless: true,
       ...(chromePath ? { executablePath: chromePath } : {}),
-      userDataDir: PROFILE_DIR,
+      // No userDataDir: LocalAuth manages it and throws if one is supplied. See above.
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
     },
     webVersionCache: {
@@ -508,7 +658,9 @@ async function getClient() {
 
   client.on('message', (msg) => {
     try {
-      if (msg.fromMe) return;
+      // Logged before the auto-reply decision, and deliberately including our own
+      // messages, so the inbound feed is a complete record. The reply engine ignores
+      // anything with fromMe set, which is what stops it answering itself.
       fs.appendFileSync(
         INBOUND_LOG,
         `${JSON.stringify({
@@ -517,11 +669,16 @@ async function getClient() {
           body: msg.body,
           timestamp: msg.timestamp,
           type: msg.type,
+          fromMe: Boolean(msg.fromMe),
         })}\n`,
       );
     } catch {
       /* logging must never break the socket */
     }
+
+    // Fire and forget: the decision is synchronous, the send is not, and blocking the
+    // message handler on a network round trip would stall every subsequent message.
+    maybeAutoReply(msg).catch(() => {});
   });
 
   return client;
@@ -662,7 +819,62 @@ app.post('/send-bulk', async (req, res) => {
   });
 });
 
-app.get('/inbound', (req, res) => {
+/* ------------------------------------------------------------------ */
+  /* Auto-reply                                                          */
+  /* ------------------------------------------------------------------ */
+
+  app.get('/api/auto-reply', (_req, res) => {
+    res.json({
+      ok: true,
+      enabled: autoReplyConfig.enabled,
+      rules: autoReplyConfig.rules,
+      recent: readAutoReplyLog(100),
+    });
+  });
+
+  app.put('/api/auto-reply', (req, res) => {
+    const body = req.body ?? {};
+    if (body.enabled === undefined && body.rules === undefined) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Provide `enabled` and/or `rules`.',
+      });
+    }
+    try {
+      autoReplyConfig = {
+        enabled: body.enabled === undefined ? autoReplyConfig.enabled : Boolean(body.enabled),
+        rules: body.rules === undefined ? autoReplyConfig.rules : autoReply.sanitiseRules(body.rules),
+      };
+      saveAutoReply(autoReplyConfig);
+      res.json({ ok: true, enabled: autoReplyConfig.enabled, rules: autoReplyConfig.rules });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err?.message ?? 'Could not save auto-reply.' });
+    }
+  });
+
+  // Dry run: answers "what would happen" without sending anything. Essential when
+  // writing rules - an auto-reply that fires wrongly is visible to customers
+  // immediately, and there is no undo.
+  app.post('/api/auto-reply/preview', (req, res) => {
+    const { from = '', body = '', type = 'chat' } = req.body ?? {};
+    const decision = autoReply.decide(
+      { from, body, type, rules: autoReplyConfig.rules },
+      { enabled: autoReplyConfig.enabled },
+    );
+    res.json({ ok: true, ...decision });
+  });
+
+  app.post('/api/auto-reply/toggle', (req, res) => {
+    try {
+      autoReplyConfig = { ...autoReplyConfig, enabled: Boolean(req.body?.enabled) };
+      saveAutoReply(autoReplyConfig);
+      res.json({ ok: true, enabled: autoReplyConfig.enabled });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err?.message ?? 'Could not toggle auto-reply.' });
+    }
+  });
+
+  app.get('/inbound', (req, res) => {
   const limit = Number(req.query.limit || 100);
   try {
     if (!fs.existsSync(INBOUND_LOG)) return res.json({ messages: [] });

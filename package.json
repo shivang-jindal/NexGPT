@@ -40,6 +40,7 @@
     "test:ci:stray": "node scripts/test-stray-throw-guard.mjs",
     "test:ci:negative": "node scripts/test-ci-harness-negative.mjs",
     "test:auth:token": "node scripts/test-id-token.mjs",
+    "test:autoreply": "node scripts/test-auto-reply.mjs",
     "test:auth:enforced": "node scripts/test-upload-auth-enforced.mjs"
   },
   "dependencies": {
@@ -135,7 +136,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "WORKOS"
+      "shortcutName": "NexGPT"
     },
     "portable": {
       "artifactName": "${productName}-${version}-portable.exe"

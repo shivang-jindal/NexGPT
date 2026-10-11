@@ -191,6 +191,11 @@ jobs:
       # profile block is caught. A check that cannot fail is not a check.
       - name: Prove the wildcard invariant is enforced
         run: node scripts/test-wildcard-invariant.mjs
+      - name: Auto-reply rule tests
+        # Pure logic, no dependencies, so it belongs in this job alongside the other
+        # rule checks. It guards the one path that can message a customer with nobody
+        # reading it first: an inbound WhatsApp message answered automatically.
+        run: node scripts/test-auto-reply.mjs
 
   sync-policy:
     runs-on: windows-latest
