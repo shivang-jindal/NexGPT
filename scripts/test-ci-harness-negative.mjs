@@ -59,7 +59,7 @@ function harnessPredicates() {
   // Confirm the harness really does implement each of these, so the predicates below
   // are derived from the harness rather than from this file's assumptions.
   const harnessHas = [
-    /invocations\s*===\s*2/.test(harnessSource),
+    /uploads\s*===\s*2/.test(harnessSource),
     /guards\s*===\s*invocations/.test(harnessSource),
     /\\\$proc\\b/.test(harnessSource),
   ];
@@ -100,11 +100,15 @@ function check(raw) {
 
   const problems = [];
 
-  const invocations = (body.match(/npm run test:uploads:/g) || []).length;
-  if (invocations !== 2) problems.push(`expected 2 upload suite invocations, found ${invocations}`);
+  const uploads = (body.match(/npm run test:uploads:/g) || []).length;
+  if (uploads !== 2) problems.push(`expected 2 upload suite invocations, found ${uploads}`);
 
+  // Counted against every `npm run test:`, because the step also runs the harness's
+  // own negative tests. Comparing against the upload count alone made this fail the
+  // moment a third suite was added - which is exactly what happened.
+  const invocations = (body.match(/npm run test:/g) || []).length;
   const guards = (body.match(/\$LASTEXITCODE -ne 0/g) || []).length;
-  if (guards !== invocations) problems.push(`${guards} guard(s) for ${invocations} suite(s)`);
+  if (guards !== invocations) problems.push(`${guards} guard(s) for ${invocations} invocation(s)`);
 
   if (/Start-Process|\$proc\b/.test(body)) problems.push('the step still manages a sidecar process');
 
@@ -164,6 +168,33 @@ console.log('\n=== reintroducing a shared sidecar is caught ===');
   ok('the mutation actually changed the workflow', broken !== original);
   const problems = check(broken);
   ok('process management is reported', problems.some((p) => /sidecar process/.test(p)), problems.join('; '));
+}
+
+console.log('\n=== adding a guarded suite is allowed, not a failure ===');
+
+{
+  // Regression. The harness compared the number of exit-code guards against the
+  // number of UPLOAD suites, so wiring a third guarded suite into the step - which is
+  // exactly what happened when test:ci:negative was added to CI - produced "3 guard(s)
+  // for 2 suite(s)" and failed a build that was entirely correct. Nothing tested the
+  // allowed case, so the check was wrong until CI proved it.
+  const body = stepBody(original.replace(/\r\n/g, '\n'), 'Upload API tests');
+  const grown = original.replace(
+    /\r?\n(\s*)if \(\$LASTEXITCODE -ne 0\) \{ throw "the CI harness negative tests failed" \}/,
+    '\n$1npm run test:something-new' +
+      '\n$1if ($LASTEXITCODE -ne 0) { throw "something new failed" }' +
+      '\n$1if ($LASTEXITCODE -ne 0) { throw "the CI harness negative tests failed" }',
+  );
+  ok('the mutation actually changed the workflow', grown !== original);
+  const problems = check(grown);
+  ok('a third, guarded suite does not fail the check', problems.length === 0, problems.join('; '));
+
+  // And the corresponding failure: the same addition WITHOUT its guard must fail.
+  const unguarded = grown.replace(/\r?\n\s*if \(\$LASTEXITCODE -ne 0\) \{ throw "something new failed" \}/, '');
+  const problems2 = check(unguarded);
+  ok('a third suite with no guard does fail the check', problems2.some((p) => /guard\(s\)/.test(p)), problems2.join('; '));
+
+  if (body === null) ok('the step body was readable', false, 'stepBody returned null');
 }
 
 console.log('\n=== the workflow on disk was never modified ===');

@@ -264,22 +264,27 @@ const SIDECAR_STEP = 'Upload API tests';
 try {
   const script = stepBody(SIDECAR_STEP);
 
-  // Structural check, adapted to the new shape: both suites must run, and each
-  // failure must be fatal. A step that reports a red test but still exits 0 is the
-  // specific failure mode worth catching here.
-  const invocations = (script.match(/npm run test:uploads:/g) || []).length;
-  if (invocations === 2) {
+  // Structural check: both upload suites must run, and every test invocation in the
+  // step must be followed by a guard that turns a red result into a failed step.
+  //
+  // The guard count is compared against ALL `npm run test:` invocations, not against
+  // the upload suites. It used to be the latter, which silently assumed the step only
+  // ever ran those two - so adding a third suite here produced "3 guard(s) for 2
+  // suite(s)" and a red build for a step that was completely correct.
+  const uploads = (script.match(/npm run test:uploads:/g) || []).length;
+  if (uploads === 2) {
     console.log('  ok    the step runs both upload suites');
   } else {
-    console.log('  FAIL  expected 2 upload suite invocations, found ' + invocations);
+    console.log('  FAIL  expected 2 upload suite invocations, found ' + uploads);
     failures++;
   }
 
+  const invocations = (script.match(/npm run test:/g) || []).length;
   const guards = (script.match(/\$LASTEXITCODE -ne 0/g) || []).length;
   if (guards === invocations) {
-    console.log('  ok    every suite failure throws');
+    console.log('  ok    every test failure throws (' + invocations + ' invocation(s))');
   } else {
-    console.log('  FAIL  ' + guards + ' guard(s) for ' + invocations + ' suite(s)');
+    console.log('  FAIL  ' + guards + ' guard(s) for ' + invocations + ' invocation(s)');
     failures++;
   }
 
