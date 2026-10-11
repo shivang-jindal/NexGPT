@@ -251,20 +251,57 @@ function stepBody(name) {
   return out.join('\n');
 }
 
-const SIDECAR_STEP = 'Sidecar and upload API tests';
+// The step is now just the two test invocations: each suite starts its own sidecar
+// on a private port (scripts/testSidecar.mjs), so there is no shared process, no
+// RUNNER_TEMP log to capture, and no try/finally to leak.
+//
+// The old shape asserted the body ended with a closing brace, because the step used
+// to wrap a Start-Process in try/finally. That assertion is gone with the syntax it
+// was checking: a brace check would now reject the correct body, and a check that
+// only rejects correct input is worse than none.
+const SIDECAR_STEP = 'Upload API tests';
 
 try {
   const script = stepBody(SIDECAR_STEP);
 
-  // A structural check first, because the bug that started this was structural:
-  // an orphaned statement at the end of the block. A `run:` body ending in
-  // anything but a closing brace is almost always a partial replacement.
-  const tail = script.trimEnd().split('\n').pop().trim();
-  if (tail === '}') {
-    console.log('  ok    the step ends with its finally block');
+  // Structural check, adapted to the new shape: both suites must run, and each
+  // failure must be fatal. A step that reports a red test but still exits 0 is the
+  // specific failure mode worth catching here.
+  const invocations = (script.match(/npm run test:uploads:/g) || []).length;
+  if (invocations === 2) {
+    console.log('  ok    the step runs both upload suites');
   } else {
-    console.log('  FAIL  the step does not end with a closing brace: ' + JSON.stringify(tail));
+    console.log('  FAIL  expected 2 upload suite invocations, found ' + invocations);
     failures++;
+  }
+
+  const guards = (script.match(/\$LASTEXITCODE -ne 0/g) || []).length;
+  if (guards === invocations) {
+    console.log('  ok    every suite failure throws');
+  } else {
+    console.log('  FAIL  ' + guards + ' guard(s) for ' + invocations + ' suite(s)');
+    failures++;
+  }
+
+  // No leftover process management: if this ever starts booting a sidecar again,
+  // that reintroduces the CI-vs-local configuration gap this replaced.
+  if (/Start-Process|\$proc\b/.test(script)) {
+    console.log('  FAIL  the step still manages a sidecar process; the suites own that now');
+    failures++;
+  } else {
+    console.log('  ok    the step leaves the sidecar lifecycle to the suites');
+  }
+
+  // A brace standing alone on a line means a block was only half replaced - the exact
+  // defect that stranded a `throw` here once. It is a PowerShell syntax error, so
+  // executing the step would also catch it, but only as "exited 1", which says nothing
+  // about the cause. Reported before the run so the failure is self-diagnosing.
+  const orphanBrace = script.split('\n').find((l) => /^\s*\}\s*$/.test(l));
+  if (orphanBrace) {
+    console.log('  FAIL  the run block contains an orphaned closing brace: ' + JSON.stringify(orphanBrace));
+    failures++;
+  } else {
+    console.log('  ok    no orphaned closing brace in the run block');
   }
 
   // RUNNER_TEMP must exist before the step redirects into it.

@@ -1,14 +1,18 @@
 /**
  * End-to-end test for the screenshot upload endpoint.
  *
- * Run: node scripts/test-upload-endpoint.mjs   (needs the sidecar running)
+ * Run: node scripts/test-upload-endpoint.mjs   (starts its own sidecar)
  *
  * The unit tests in scripts/test-uploads.mjs cover naming and validation. This
  * one exists because unit tests cannot see the wiring: body parsing, the
  * interaction between the app-wide 2 MB JSON limit and the route's own 12 MB
  * limit, header handling, and what actually lands on disk.
+ *
+ * NEXGPT_BASE, if set, is used instead of the self-started sidecar. That is the
+ * escape hatch for pointing the suite at a server you started yourself.
  */
-const BASE = process.env.NEXGPT_BASE || 'http://127.0.0.1:3199';
+import { startTestSidecar } from './testSidecar.mjs';
+
 const UID = 'testoperatoruid000001';
 
 const PNG = Buffer.concat([
@@ -17,6 +21,19 @@ const PNG = Buffer.concat([
 ]);
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 0x42)]);
 const FAKE_EXE = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(600, 0x43)]);
+
+// These tests assert route validation - sniffing, filename shape, size limits - and
+// identify the operator with the `x-nexgpt-uid` header, which the route accepts only
+// when token verification is unconfigured. A real FIREBASE_PROJECT_ID turns
+// verification on and shuts the header off, which is why a developer machine that
+// has finished setup fails every one of these with 401. So: start a dedicated
+// sidecar with the project id cleared, on a port that is not 3199.
+// The sequence returned by the first upload, compared against the second below.
+let firstSeq = null;
+
+const selfStarted = process.env.NEXGPT_BASE ? null : await startTestSidecar({ port: 3199 + 101, label: 'test-uploads:api' });
+const BASE = selfStarted ? selfStarted.base : process.env.NEXGPT_BASE;
+if (selfStarted) process.on('exit', () => { void selfStarted.stop(); });
 
 let pass = 0;
 let fail = 0;
@@ -64,11 +81,23 @@ console.log('\n=== accepts real images ===');
     name,
   );
   ok('extension is sniffed as png', /\.png$/.test(name), name);
+
+  // Assert the SHAPE of the sequence, never its value.
+  //
+  // This used to require `_001`, on the reasoning that a fresh data directory starts
+  // the counter at one. The counter is server-owned and deliberately persists, so that
+  // assertion only held on a machine where no upload had ever been made. It passed in
+  // CI - a fresh clone has no data/ - and failed on the second local run, with
+  // `_011`. A test that depends on how many times the developer has run the suite is
+  // not testing the route.
+  const seqMatch = /_(\d{3})\.png$/.exec(name);
   ok(
     'stamp is YYYYMMDD_HHMMSS and sequence is 3 digits',
-    /_\d{8}_\d{6}_001\.png$/.test(name),
+    /_\d{8}_\d{6}_\d{3}\.png$/.test(name) && seqMatch !== null,
     name,
   );
+
+  firstSeq = seqMatch ? Number(seqMatch[1]) : null;
 }
 
 {
@@ -76,7 +105,11 @@ console.log('\n=== accepts real images ===');
   ok('JPEG accepted', r.status === 201, 'status ' + r.status);
   const name = (r.json && r.json.name) || '';
   ok('JPEG extension sniffed', /\.jpg$/.test(name), name);
-  ok('JPEG gets its own sequence number', /_002\.jpg$/.test(name), name);
+
+  // What matters is that the counter advances and never reuses a number, not that it
+  // happens to land on a particular value.
+  const seq = Number((/_(\d{3})\.jpg$/.exec(name) || [])[1]);
+  ok('JPEG gets its own, higher sequence number', Number.isInteger(seq) && firstSeq !== null && seq > firstSeq, name);
 }
 
 console.log('\n=== rejects a non-image regardless of the claimed type ===');

@@ -1,7 +1,7 @@
 /**
  * Client-shaped contract test.
  *
- * Run: node scripts/test-upload-client.mjs   (needs the sidecar running)
+ * Run: node scripts/test-upload-client.mjs   (starts its own sidecar)
  *
  * scripts/test-upload-endpoint.mjs proves the route validates correctly.
  * This proves the *renderer* and the route actually agree — it sends the exact
@@ -10,8 +10,17 @@
  *
  * The two halves were written independently, so the split rule in particular
  * (last space, not first) is worth pinning down rather than assuming.
+ *
+ * Same reasoning as the endpoint suite: these identify the operator with the
+ * `x-nexgpt-uid` header, which the route honours only when verification is
+ * unconfigured, so they start a sidecar with FIREBASE_PROJECT_ID cleared.
  */
-const BASE = process.env.NEXGPT_BASE || 'http://127.0.0.1:3199';
+import { startTestSidecar } from './testSidecar.mjs';
+
+const selfStarted = process.env.NEXGPT_BASE ? null : await startTestSidecar({ port: 3199 + 102, label: 'test-uploads:client' });
+const BASE = selfStarted ? selfStarted.base : process.env.NEXGPT_BASE;
+if (selfStarted) process.on('exit', () => { void selfStarted.stop(); });
+
 const UID = 'testoperatoruid000001';
 
 /** Mirrors splitOperatorName() in src/shared/services/uploads.ts. */
