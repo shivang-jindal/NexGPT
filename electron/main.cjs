@@ -1,5 +1,5 @@
 /**
- * WORKOS desktop — Electron main process.
+ * NexGPT desktop — Electron main process.
  *
  * ## Shape of the app
  *
@@ -105,7 +105,7 @@ function startBackend() {
       console.error(`[desktop] backend exited unexpectedly (code ${code}, signal ${signal})`);
       if (mainWindow && !mainWindow.isDestroyed()) {
         dialog.showErrorBox(
-          'WORKOS backend stopped',
+          'NexGPT backend stopped',
           `The local backend exited unexpectedly (code ${code}).\n\n` +
             'The app will try to keep running, but features that need the backend ' +
             '(storage, WhatsApp, terminal) will be unavailable until it restarts.',

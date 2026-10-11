@@ -1,5 +1,5 @@
 /**
- * Canonical domain model for WORKOS.
+ * Canonical domain model for NexGPT.
  *
  * This module is the single source of truth for the project-management /
  * AI-capture domain (MessMap, Radar, SnapFlow, Contextos, Autopsy).

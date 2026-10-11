@@ -143,7 +143,7 @@ const defaultWhatsAppSession: WhatsAppSession = {
 };
 
 const defaultSettings: AppSettings = {
-  appName: 'WORKOS - Textile Wholesaler Edition',
+  appName: 'NexGPT',
   shopName: 'Wholesale Textile Shop',
   operatorName: 'Operator',
   operatorEmail: '',

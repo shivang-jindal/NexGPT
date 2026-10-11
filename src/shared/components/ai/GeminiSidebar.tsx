@@ -253,7 +253,7 @@ export const GeminiSidebar: React.FC = () => {
                   >
                     Google AI Studio
                   </a>
-                  . WORKOS only ever calls free-tier models, so this never bills you.
+                  . NexGPT only ever calls free-tier models, so this never bills you.
                 </p>
               </div>
             ) : (
@@ -541,7 +541,7 @@ const AddKeyModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, o
             Free tier only
           </p>
           <p className="mt-1">
-            Verification sends a 4-token request to <code>gemini-2.0-flash</code>. WORKOS only ever
+            Verification sends a 4-token request to <code>gemini-2.0-flash</code>. NexGPT only ever
             calls models on the free allow-list, so usage cannot generate a charge.
           </p>
         </div>

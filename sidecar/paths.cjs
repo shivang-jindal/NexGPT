@@ -43,8 +43,8 @@ function isPackaged() {
 /**
  * Per-user, writable directory for this app's state.
  *
- *   Windows  %APPDATA%\WORKOS
- *   macOS    ~/Library/Application Support/WORKOS
+ *   Windows  %APPDATA%\NexGPT
+ *   macOS    ~/Library/Application Support/NexGPT
  *   Linux    $XDG_CONFIG_HOME/workos  (or ~/.config/workos)
  */
 function userDataDir() {
@@ -59,6 +59,10 @@ function userDataDir() {
     return path.join(base, 'NexGPT');
   }
   if (process.platform === 'darwin') {
+    // Keeps the old brand name on purpose, like the localStorage keys. Renaming the
+    // directory would point every existing macOS install at an empty folder and look
+    // exactly like data loss. Windows is the only shipped target today, so this is
+    // belt-and-braces - but it is not a rename to make later on a whim either.
     return path.join(os.homedir(), 'Library', 'Application Support', 'WORKOS');
   }
   const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');

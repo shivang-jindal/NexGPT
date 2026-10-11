@@ -1,5 +1,5 @@
 /**
- * Public surface of the WORKOS shared layer.
+ * Public surface of the NexGPT shared layer.
  *
  * Everything under `src/modules/**` should import from `@/shared` rather than
  * reaching into individual files, so the internal layout can keep evolving.

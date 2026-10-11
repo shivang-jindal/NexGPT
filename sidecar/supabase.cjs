@@ -1,5 +1,5 @@
 /**
- * Server-side Supabase access for the WORKOS backend.
+ * Server-side Supabase access for the NexGPT backend.
  *
  * ## Trust boundary
  *

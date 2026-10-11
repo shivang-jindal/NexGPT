@@ -1,4 +1,4 @@
-export const APP_NAME = 'WORKOS - Textile Wholesaler Edition';
+export const APP_NAME = 'NexGPT';
 export const APP_VERSION = '0.1.0';
 export const DEFAULT_THROTTLE_MS = 1200;
 export const MIN_THROTTLE_MS = 500;

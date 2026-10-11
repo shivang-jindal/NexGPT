@@ -1,5 +1,5 @@
 /**
- * Public type surface for the WORKOS domain.
+ * Public type surface for the NexGPT domain.
  *
  * NOTE: this file (`src/shared/types.ts`) intentionally shadows the sibling
  * directory `src/shared/types/`. Module resolution prefers `types.ts` over

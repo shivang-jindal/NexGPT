@@ -86,7 +86,7 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 console.log('');
-console.log('  WORKOS - starting dev server + local backend');
+console.log('  NexGPT - starting dev server + local backend');
 console.log('');
 
 children.push(

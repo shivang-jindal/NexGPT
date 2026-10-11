@@ -1,5 +1,5 @@
 /**
- * Client for the WORKOS backend (the local Node service started by
+ * Client for the NexGPT backend (the local Node service started by
  * `npm run dev:all`).
  *
  * Two jobs:

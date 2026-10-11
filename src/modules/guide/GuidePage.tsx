@@ -65,7 +65,7 @@ export const GuidePage: React.FC = () => {
 npm run dev:all</Code>
         <p className="mt-3 text-sm text-ink-600">
           Then open <code className="rounded bg-night-800 px-1 font-mono text-xs">http://localhost:5173</code>.
-          You should see the WORKOS sidebar on the left.
+          You should see the NexGPT sidebar on the left.
         </p>
         <div className="mt-3 rounded-xl border border-white/10 bg-surface-soft p-3 text-xs text-ink-600">
           <p className="font-semibold text-ink-800">Prefer separate terminals?</p>
@@ -176,7 +176,7 @@ npm run dev:all</Code>
               with <code className="rounded bg-night-800 px-1 font-mono text-xs">AIza…</code>
             </>,
             <>
-              In WORKOS open <strong>AI → Gemini keys</strong> (or the sidebar →{' '}
+              In NexGPT open <strong>AI → Gemini keys</strong> (or the sidebar →{' '}
               <strong>API key pool</strong> → <strong>Add another key</strong>).
             </>,
             <>

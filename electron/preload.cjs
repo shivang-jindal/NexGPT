@@ -1,5 +1,5 @@
 /**
- * WORKOS desktop — preload bridge.
+ * NexGPT desktop — preload bridge.
  *
  * Deliberately tiny. The renderer is an ordinary web app and must stay
  * ordinary: `contextIsolation` is on, `nodeIntegration` is off, and the

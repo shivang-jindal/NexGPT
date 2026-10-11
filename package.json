@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "NexGPT - desktop workspace for a textile wholesaler. Runs as a packaged Windows application; the renderer is served from a loopback backend inside the app.",
-  "author": "WORKOS",
+  "author": "NexGPT",
   "license": "UNLICENSED",
   "main": "electron/main.cjs",
   "scripts": {
@@ -75,7 +75,7 @@
   "build": {
     "appId": "com.nexgpt.desktop",
     "productName": "NexGPT",
-    "copyright": "WORKOS",
+    "copyright": "NexGPT",
     "directories": {
       "output": "release",
       "buildResources": "build"

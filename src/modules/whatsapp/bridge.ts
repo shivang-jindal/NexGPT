@@ -1,8 +1,8 @@
 /**
- * Client for the WORKOS WhatsApp bridge (sidecar).
+ * Client for the NexGPT WhatsApp bridge (sidecar).
  *
  * The bridge is an optional local Node service (`npm run sidecar`). When it is
- * running, WORKOS gains true programmatic sending; when it is not, the app falls
+ * running, NexGPT gains true programmatic sending; when it is not, the app falls
  * back to `wa.me` click-to-chat links.
  *
  * Everything here fails soft: a missing bridge is a normal state, not an error.
