@@ -191,15 +191,11 @@ const NavItem: React.FC<NavLinkDef> = ({ to, label, hint, icon }) => (
   >
     {({ isActive }) => (
       <>
-        {/* Active rail: shape-based, so the current page is findable without
-            reading any text. */}
-        <span
-          aria-hidden
-          className={cn(
-            'absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-600 transition-all',
-            isActive ? 'opacity-100' : 'opacity-0',
-          )}
-        />
+        {/* The vertical rail that used to run down the left edge is gone. It read as
+            a line joining every icon together, which made the list look like a
+            diagram rather than a menu. The active state is now carried by the icon
+            chip's own background and border, which is unambiguous without drawing
+            anything between the rows. */}
         <span
           className={cn(
             'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition',
@@ -238,7 +234,7 @@ const Sidebar: React.FC = () => {
   const openSearch = useWorkOSStore((s) => s.openSearch);
 
   return (
-    <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 shrink-0 flex-col border-r border-white/10 bg-[#0a0b0d]/85 backdrop-blur-xl md:flex">
+    <aside className="fixed inset-y-0 left-0 z-30 hidden w-72 shrink-0 flex-col border-r border-white/10 bg-[#0a0b0d]/85 backdrop-blur-xl md:flex">
       <Brand />
 
       <nav className="flex-1 space-y-5 overflow-y-auto p-3">
@@ -643,7 +639,9 @@ function Shell() {
     <div className="min-h-screen bg-surface-soft">
       <CloudSyncHost />
       <Sidebar />
-      <div className="md:pl-64">
+      {/* Matches the sidebar's own width. These two have to move together or the content
+            pane slides under the sidebar. */}
+        <div className="md:pl-72">
         <MobileHeader />
         <main>
           <Routes>
