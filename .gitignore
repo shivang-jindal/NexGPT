@@ -93,3 +93,9 @@ Thumbs.db
 *.log
 .vscode/
 .idea/
+
+# On-disk backups written by scripts/lib/file-guard.mjs while a test mutates a
+# tracked file. One of these on disk means a test run was interrupted; the next
+# run restores from it and deletes it. Never commit one: it would be a stale copy
+# of an authorisation file, and a stale authorisation file is worse than none.
+*.nexgpt-test-backup

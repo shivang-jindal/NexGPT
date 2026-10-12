@@ -194,38 +194,72 @@ console.log('\n=== sequence counter ===');
 
 const dir = mkdtempSync(join(tmpdir(), 'nexgpt-seq-'));
 
-check('hands out 1, 2, 3 with no repeats', async () => {});
-const seen = new Set();
-const got = [];
-for (let i = 0; i < 5; i++) got.push(await U.nextSequence(dir, UID));
-eq(got, [1, 2, 3, 4, 5], 'sequence:');
+/**
+ * Async-aware assertion.
+ *
+ * `check` is synchronous, so passing an async arrow to it meant the returned promise
+ * was never awaited: a rejection became a rejection rather than a synchronous throw,
+ * so all five of those checks printed `ok` unconditionally. The real assertions then
+ * ran as bare top-level `eq(...)` calls, so a regression threw at module scope, printed
+ * no FAIL line, and killed the rest of the file.
+ *
+ * This awaits the body, so a failing assertion is reported and counted like any other.
+ */
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    pass++;
+    console.log(`  ok    ${name}`);
+  } catch (err) {
+    fail++;
+    failures.push(`${name}: ${err.message}`);
+    console.log(`  FAIL  ${name}\n          ${err.message}`);
+  }
+}
 
-check('concurrent reservations never collide', async () => {});
-const dir2 = mkdtempSync(join(tmpdir(), 'nexgpt-seq2-'));
-const parallel = await Promise.all(Array.from({ length: 25 }, () => U.nextSequence(dir2, UID)));
-eq(new Set(parallel).size, 25, '25 concurrent calls produced 25 distinct values:');
+await checkAsync('hands out 1, 2, 3 with no repeats', async () => {
+  const seen = [];
+  for (let i = 0; i < 5; i++) seen.push(await U.nextSequence(dir, UID));
+  eq(seen, [1, 2, 3, 4, 5], 'sequence:');
+});
 
-check('sequences are independent per operator', async () => {});
-const other = await U.nextSequence(dir2, 'aDifferentOperatorUid');
-eq(other, 1, 'a second uid starts fresh:');
+await checkAsync('concurrent reservations never collide', async () => {
+  const dir2 = mkdtempSync(join(tmpdir(), 'nexgpt-seq2-'));
+  try {
+    const parallel = await Promise.all(Array.from({ length: 25 }, () => U.nextSequence(dir2, UID)));
+    eq(new Set(parallel).size, 25, '25 concurrent calls produced 25 distinct values:');
+    const other = await U.nextSequence(dir2, 'aDifferentOperatorUid');
+    eq(other, 1, 'a second uid starts fresh:');
+  } finally {
+    rmSync(dir2, { recursive: true, force: true });
+  }
+});
 
-check('a corrupt counter file resets rather than failing the upload', async () => {});
-const dir3 = mkdtempSync(join(tmpdir(), 'nexgpt-seq3-'));
-const { writeFileSync } = await import('node:fs');
-writeFileSync(join(dir3, `${U.slug(UID, 64)}.seq.json`), '{ this is not json');
-eq(await U.nextSequence(dir3, UID), 1, 'recovered from corruption:');
+await checkAsync('a corrupt counter file resets rather than failing the upload', async () => {
+  const dir3 = mkdtempSync(join(tmpdir(), 'nexgpt-seq3-'));
+  try {
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(join(dir3, `${U.slug(UID, 64)}.seq.json`), '{ this is not json');
+    eq(await U.nextSequence(dir3, UID), 1, 'recovered from corruption:');
+  } finally {
+    rmSync(dir3, { recursive: true, force: true });
+  }
+});
 
-check('peek does not consume a value', async () => {});
-const dir4 = mkdtempSync(join(tmpdir(), 'nexgpt-seq4-'));
-await U.nextSequence(dir4, UID);
-await U.nextSequence(dir4, UID);
-eq(await U.peekSequence(dir4, UID), 2, 'peek:');
-eq(await U.nextSequence(dir4, UID), 3, 'peek must not have consumed:');
+await checkAsync('peek does not consume a value', async () => {
+  const dir4 = mkdtempSync(join(tmpdir(), 'nexgpt-seq4-'));
+  try {
+    await U.nextSequence(dir4, UID);
+    await U.nextSequence(dir4, UID);
+    eq(await U.peekSequence(dir4, UID), 2, 'peek:');
+    eq(await U.nextSequence(dir4, UID), 3, 'peek must not have consumed:');
+  } finally {
+    rmSync(dir4, { recursive: true, force: true });
+  }
+});
 
-for (const d of [dir, dir2, dir3, dir4]) rmSync(d, { recursive: true, force: true });
+rmSync(dir, { recursive: true, force: true });
 
-// The async checks above were registered as no-ops because `check` is sync.
-// Run the real async assertions now and report honestly.
 console.log('\n=== async counter assertions ===');
 {
   const d = mkdtempSync(join(tmpdir(), 'nexgpt-async-'));

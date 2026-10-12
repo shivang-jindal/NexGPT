@@ -18,8 +18,17 @@
 //
 // Run: node scripts/test-stray-throw-guard.mjs
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { guardFiles, recoverStaleBackups } from './lib/file-guard.mjs';
 
 const WORKFLOW = '.github/workflows/ci.yml';
+
+// Repair anything a previous hard kill left behind BEFORE reading the file, so this
+// script never mutates an already-broken workflow and never leaves its own behind.
+recoverStaleBackups([WORKFLOW]);
+
+const guard = guardFiles([path.resolve(WORKFLOW)]);
 const original = fs.readFileSync(WORKFLOW, 'utf8');
 const eol = original.includes('\r\n') ? '\r\n' : '\n';
 
@@ -72,7 +81,7 @@ try {
   // Restore unconditionally. A restored workflow is the whole point of this file; if
   // it is left mutated, the next person to run the suite is debugging someone else's
   // broken workflow instead of their own change.
-  fs.writeFileSync(WORKFLOW, original, 'utf8');
+  guard.restore();
   console.log('  original restored');
 }
 

@@ -92,6 +92,15 @@ jobs:
         run: npm run test:uploads && npm run test:rules && npm run test:rules:negative && npm run test:rules:vscode && npm run test:rules:wildcard && npm run test:sync:policy && npm run test:config && npm run test:scanner && npm run test:secrets && npm run test:auth:token
 
 
+      # Runs the CHAIN, not a hand-copied list of its parts.
+      #
+      # The chain is what every developer runs locally. Testing its members
+      # individually cannot catch a dropped `&&`, a renamed script, or a suite added
+      # to `test` but forgotten in the step above. Any such breakage left CI green
+      # while `npm test` failed on every machine.
+      - name: The npm test chain itself
+        run: npm test
+
       - name: Build
         run: npm run build
 

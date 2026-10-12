@@ -12,11 +12,22 @@
  * spot check of the happy path.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { guardFiles, recoverStaleBackups } from './lib/file-guard.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 const RTDB = 'database.rules.json';
 const FS = 'firestore.rules';
+
+// Repair anything a previous interrupted run left behind BEFORE the guard snapshots
+// the file. Otherwise the guard would faithfully preserve the very breakage it was
+// added to undo.
+recoverStaleBackups([RTDB, FS]);
+
+// Created for its side effect: an on-disk backup plus signal handlers, so an
+// interrupted run leaves a repairable state rather than a silently weakened file.
+const guard = guardFiles([RTDB, FS]);
+void guard;
 
 const hash = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
 const before = { [RTDB]: hash(RTDB), [FS]: hash(FS) };

@@ -13,10 +13,21 @@
  * condition silently beat the profile rule.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { guardFiles, recoverStaleBackups } from './lib/file-guard.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 const RULES = 'firestore.rules';
+
+// Repair anything a previous interrupted run left behind BEFORE the guard snapshots
+// the file. Otherwise the guard would faithfully preserve the very breakage it was
+// added to undo.
+recoverStaleBackups([RULES]);
+
+// Created for its side effect: an on-disk backup plus signal handlers, so an
+// interrupted run leaves a repairable state rather than a silently weakened file.
+const guard = guardFiles([RULES]);
+void guard;
 const CODE = 'scripts/test-rules-vs-code.mjs';
 
 const hash = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
@@ -85,7 +96,7 @@ if (reverted === original) {
     );
   } finally {
     writeFileSync(RULES, original, 'utf8');
-  }
+}
 }
 
 console.log('\n=== the second regression: drop the profile rule entirely ===');
@@ -115,8 +126,8 @@ console.log('\n=== the second regression: drop the profile rule entirely ===');
       const v = run('scripts/validate-rules.mjs');
       ok('validate-rules notices it too', !v.passed, v.passed ? 'accepted' : 'rejected');
     } finally {
-      writeFileSync(RULES, original2, 'utf8');
-    }
+    writeFileSync(RULES, original, 'utf8');
+}
   }
 }
 
