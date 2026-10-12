@@ -15,7 +15,7 @@
     "dev:all": "node scripts/dev-all.cjs",
     "icon": "node scripts/make-icon.mjs",
     "desktop": "npm run build && electron .",
-    "desktop:dev": "electron .",
+    "desktop:dev": "node scripts/dev-desktop.cjs",
     "dist": "npm run icon && npm run build && electron-builder --win --publish never && npm run verify:package",
     "dist:dir": "npm run icon && npm run build && electron-builder --win --dir --publish never && npm run verify:package",
     "build:fast": "tsc -b && vite build",
