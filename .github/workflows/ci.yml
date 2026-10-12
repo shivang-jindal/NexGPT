@@ -196,6 +196,12 @@ jobs:
         # rule checks. It guards the one path that can message a customer with nobody
         # reading it first: an inbound WhatsApp message answered automatically.
         run: node scripts/test-auto-reply.mjs
+      - name: Desktop launcher tests
+        # Structural checks on scripts/dev-desktop.cjs. Server-free, so it belongs in
+        # this job. The launcher had three defects when first written - passing a .js
+        # file off as an executable, racing Vite's startup, and starting a second
+        # backend on port 3199 - none of which any existing test would have caught.
+        run: node scripts/test-dev-desktop.mjs
 
   sync-policy:
     runs-on: windows-latest

@@ -163,8 +163,24 @@ function waitForVite(child) {
 
   // Electron's own main process spawns the backend. Deliberately not starting one
   // here: two processes on port 3199 means the second exits 1.
-  run('app', entry('Electron', [
-    path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe'),
-    path.join(root, 'node_modules', 'electron', 'cli.js'),
-  ]), ['.']);
+  //
+  // The command and its arguments have to be resolved together. An earlier version
+  // passed `entry(...)` straight through as the executable, which works for
+  // electron.exe but not for the cli.js fallback - a .js file is not executable on
+  // Windows, and cli.js has to be run BY node rather than as the program itself.
+  // Verified: spawning cli.js directly fails with "the system cannot find all the
+  // information required".
+  const distExe =
+    process.platform === 'win32'
+      ? path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe')
+      : null;
+
+  if (distExe && fs.existsSync(distExe)) {
+    run('app', distExe, ['.']);
+  } else {
+    // No prebuilt binary on this platform or install - go through the CLI shim.
+    run('app', process.execPath, [entry('Electron CLI', [
+      path.join(root, 'node_modules', 'electron', 'cli.js'),
+    ]), '.']);
+  }
 })();
