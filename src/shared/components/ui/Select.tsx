@@ -281,15 +281,15 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(function 
                   // Selected reads as a rail, matching the command palette, so a
                   // chosen option never looks like a hovered one.
                   isSel
-                    ? 'bg-white/[0.07] text-ink-100 shadow-[inset_2px_0_0_0_theme(colors.ink.200)]'
+                    ? 'bg-white/[0.07] text-ink-800 shadow-[inset_2px_0_0_0_theme(colors.ink.700)]'
                     : i === active
-                      ? 'bg-white/[0.05] text-ink-100'
+                      ? 'bg-white/[0.05] text-ink-800'
                       : 'text-ink-600',
                   opt.disabled && 'cursor-not-allowed opacity-45'
                 )}
               >
                 <span className="min-w-0 flex-1 truncate">{opt.label}</span>
-                {isSel ? <Check className="h-3.5 w-3.5 shrink-0 text-ink-200" aria-hidden /> : null}
+                {isSel ? <Check className="h-3.5 w-3.5 shrink-0 text-ink-700" aria-hidden /> : null}
               </div>
             );
           })}

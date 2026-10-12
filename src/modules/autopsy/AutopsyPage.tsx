@@ -38,7 +38,11 @@ import {
 import type { AutopsyResult } from '@/shared/types';
 
 export function AutopsyPage() {
-  const { id = '' } = useParams();
+  // The route is declared `/projects/:project/autopsy` (App.tsx), so the param is
+// `project`. This read `:id`, which is always undefined here, so getProject('')
+// returned undefined and the page was permanently stuck on "Project not found".
+// Every sibling tab reads `:project`; this one was the odd one out.
+const { project: id = '' } = useParams();
   const navigate = useNavigate();
   const project = useWorkOSStore((s) => s.getProject(id));
   const autopsies = useWorkOSStore((s) => s.getAutopsiesForProject(id));

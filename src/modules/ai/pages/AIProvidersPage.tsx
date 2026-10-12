@@ -118,8 +118,8 @@ export const AIProvidersPage: React.FC = () => {
               className={cn(
                 'inline-flex h-8 items-center gap-2 border px-3 text-xs font-medium transition',
                 on
-                  ? 'border-white/[0.18] bg-white/[0.12] text-ink-100'
-                  : 'border-white/[0.08] text-ink-500 hover:bg-white/[0.05] hover:text-ink-200',
+                  ? 'border-white/[0.18] bg-white/[0.12] text-ink-800'
+                  : 'border-white/[0.08] text-ink-500 hover:bg-white/[0.05] hover:text-ink-700',
               )}
             >
               <span>{def.label}</span>

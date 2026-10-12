@@ -25,19 +25,28 @@ import TakeSnapshotModal from './TakeSnapshotModal';
 import RestoreSnapshotDialog, { CloneProjectDialog } from './RestoreSnapshotDialog';
 
 export default function ContextosPage() {
-  const { id: projectId } = useParams<{ id: string }>();
+  // This route is registered as `/contextos` (App.tsx), which carries NO param. The
+  // page used to read `:id`, so `projectId` was always undefined: every snapshot was
+  // filtered out (the page always showed "No snapshots yet") and handleTakeSnapshot
+  // returned early, making the primary button a silent no-op.
+  //
+  // It now reads the optional `:project` param - so the same component still works if
+  // it is ever mounted under a project route - and, when there is none, shows every
+  // snapshot rather than none. Taking a snapshot genuinely needs a project, so that
+  // stays gated, with the reason shown rather than the button quietly failing.
+  const { project: projectId } = useParams<{ project?: string }>();
 
   const project = useWorkOSStore((s) =>
     projectId ? s.projects.find((p) => p.id === projectId) : undefined
   );
   const snapshots = useWorkOSStore((s) => s.snapshots)
-    .filter((s) => s.projectId === projectId);
+    .filter((s) => !projectId || s.projectId === projectId);
   const tasks = useWorkOSStore((s) => s.tasks)
-    .filter((t) => t.projectId === projectId);
+    .filter((t) => !projectId || t.projectId === projectId);
   const requirements = useWorkOSStore((s) => s.requirements)
-    .filter((r) => r.projectId === projectId);
+    .filter((r) => !projectId || r.projectId === projectId);
   const captures = useWorkOSStore((s) => s.screenshots)
-    .filter((c) => c.projectId === projectId);
+    .filter((c) => !projectId || c.projectId === projectId);
 
   const createSnapshot = useWorkOSStore((s) => s.createSnapshot);
   const restoreSnapshot = useWorkOSStore((s) => s.restoreSnapshot);

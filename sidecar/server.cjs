@@ -81,17 +81,68 @@ app.use(
 /* CORS — loopback origins only                                        */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Origin gate.
+ *
+ * ## What this used to do, and why it was wrong
+ *
+ *     res.setHeader('Access-Control-Allow-Origin', allowed ? origin : '*');
+ *
+ * The `*` fallback meant that ANY page the operator visited could drive this
+ * server: read every stored record, write or delete them, send WhatsApp messages on
+ * their behalf, and - once `/api/terminal/config` was switched on - run commands.
+ * The server is bound to 127.0.0.1, which stops the internet reaching it but does
+ * nothing about a web page in the operator's own browser, which is exactly where a
+ * drive-by attack runs from.
+ *
+ * `*` is never the right answer to "this origin is not one of mine". The right
+ * answer is to say nothing at all, which is what happens now: no header means the
+ * browser blocks the response.
+ *
+ * ## Also rejects the request outright
+ *
+ * CORS alone only stops a browser from *reading* a response. A state-changing POST
+ * is still sent, and its side effect still happens. So a mutating request carrying a
+ * disallowed Origin is refused with 403 before it reaches any handler. That is what
+ * closes CSRF.
+ *
+ * Requests with NO Origin header are allowed. Every browser fetch sends one, so its
+ * absence means a non-browser client: the packaged Electron renderer, the CLI, or a
+ * test. Those are same-machine callers, which the loopback bind already restricts.
+ */
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  return (
+    /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin) ||
+    origin === `http://${HOST}:${PORT}`
+  );
+}
+
+const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
 app.use((req, res, next) => {
   const origin = req.headers.origin || '';
-  const allowed =
-    /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin) ||
-    origin === `http://${HOST}:${PORT}`;
-  res.setHeader('Access-Control-Allow-Origin', allowed ? origin : '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  const allowed = isAllowedOrigin(origin);
+
+  if (!allowed && MUTATING.has(req.method)) {
+    return res.status(403).json({
+      error: 'Cross-origin request refused.',
+      origin,
+    });
+  }
+
+  // Only ever echo a specific allowed origin. Never '*'.
+  if (allowed && origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  }
   res.setHeader('Vary', 'Origin');
-  if (req.method === 'OPTIONS') return res.sendStatus(204);
-  next();
+
+  if (req.method === 'OPTIONS') {
+    return res.status(allowed ? 204 : 403).end();
+  }
+  return next();
 });
 
 /* ------------------------------------------------------------------ */
@@ -426,6 +477,26 @@ const AUTO_REPLY_FILE = path.join(DATA_DIR, 'auto-reply.json');
 /** `phone -> epoch ms` of the last auto-reply, for cooldown accounting. */
 const autoReplyRecent = new Map();
 
+/**
+ * Drops cooldown entries older than the longest cooldown any rule can ask for.
+ *
+ * The map was previously only ever added to, so it grew by one entry per distinct
+ * contact for the life of the process, and `Object.fromEntries(autoReplyRecent)` was
+ * serialised into the decision on EVERY inbound message. A busy number made that cost
+ * grow linearly.
+ *
+ * Entries are pruned on write rather than on a timer, so an idle process holds nothing
+ * and no interval keeps the event loop alive.
+ */
+const AUTO_REPLY_RETAIN_MS = 24 * 60 * 60 * 1000;
+
+function pruneAutoReplyRecent(now) {
+  if (autoReplyRecent.size < 500) return;
+  for (const [key, at] of autoReplyRecent) {
+    if (now - at > AUTO_REPLY_RETAIN_MS) autoReplyRecent.delete(key);
+  }
+}
+
 function loadAutoReply() {
   try {
     if (!fs.existsSync(AUTO_REPLY_FILE)) return { enabled: false, rules: [] };
@@ -478,19 +549,32 @@ async function maybeAutoReply(msg) {
 
   if (!decision.reply) return null;
 
+  const phone = String(msg.from).replace(/\D/g, '');
+
+  // Claim the cooldown slot BEFORE awaiting the send.
+  //
+  // Recording it after `await sendMessage` left a window in which a second inbound
+  // message from the same contact passed the check and sent a duplicate - a WhatsApp
+  // reconnect replay or a fast follow-up both did it, and the duplicate went to a real
+  // customer. The comment here previously asserted this could not happen.
+  //
+  // Claiming first makes check-and-set atomic with respect to the event loop: nothing
+  // awaits between reading the decision and writing this entry, so a concurrent event
+  // cannot interleave. If the send then fails the claim is released, so a genuine retry
+  // is not blocked for the whole cooldown window.
+  const claimedAt = Date.now();
+  pruneAutoReplyRecent(claimedAt);
+  autoReplyRecent.set(phone, claimedAt);
+
   try {
     const c = client;
     if (!c || c.state !== 'CONNECTED') {
+      autoReplyRecent.delete(phone);
       appendAutoReplyLog({ ...summarise(msg), sent: false, error: 'WhatsApp not connected' });
       return null;
     }
 
-    const digits = String(msg.from).replace(/\D/g, '');
-    const jid = digits.includes('@') ? digits : `${digits}@c.us`;
-    const sent = await c.sendMessage(jid, decision.reply);
-
-    const phone = digits;
-    autoReplyRecent.set(phone, Date.now());
+    const sent = await c.sendMessage(`${phone}@c.us`, decision.reply);
 
     appendAutoReplyLog({
       ...summarise(msg),
@@ -502,6 +586,9 @@ async function maybeAutoReply(msg) {
 
     return decision.reply;
   } catch (err) {
+    // Release the claim so a transient failure does not silence this contact for the
+    // whole cooldown window.
+    autoReplyRecent.delete(phone);
     appendAutoReplyLog({ ...summarise(msg), sent: false, error: err?.message ?? 'Send failed.' });
     return null;
   }

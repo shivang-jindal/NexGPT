@@ -162,6 +162,39 @@ function waitForBackend(timeoutMs) {
 /* Window                                                              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Finds the application icon for the window and taskbar.
+ *
+ * Two layouts have to be handled. Unpacked, `build/icon.png` sits beside the sources.
+ * Packaged, the sources are inside app.asar and only the unpacked resources directory
+ * exists on disk, so the PNG has to sit there too - which is what `extraResources`
+ * in package.json is for.
+ *
+ * Returns undefined rather than throwing if it cannot find one: a missing icon is a
+ * cosmetic defect, and refusing to open the window over it would be far worse.
+ */
+function resolveAppIcon() {
+  const candidates = app.isPackaged
+    ? [
+        // electron-builder unpacks extraResources next to app.asar.
+        path.join(process.resourcesPath, 'icon.png'),
+        path.join(__dirname, '..', 'build', 'icon.png'),
+      ]
+    : [
+        path.join(ROOT, 'build', 'icon.png'),
+        path.join(__dirname, '..', 'build', 'icon.png'),
+      ];
+
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c)) return c;
+    } catch {
+      /* try the next candidate */
+    }
+  }
+  return undefined;
+}
+
 async function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -171,6 +204,11 @@ async function createWindow() {
     show: false,
     backgroundColor: '#08090b', // matches the app's base colour, so there is no white flash
     title: 'NexGPT',
+    // Without this, Windows shows Electron's default gear in the title bar and the
+    // taskbar. The icon is resolved rather than hard-coded to build/icon.png because
+    // that path does not exist inside app.asar in a packaged build - the packaged app
+    // has to read it from the unpacked resources directory instead.
+    icon: resolveAppIcon(),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -219,8 +257,31 @@ async function createWindow() {
   mainWindow.webContents.on('will-navigate', (event, url) => {
     // The redirect leg of signInWithRedirect navigates the main frame to
     // Google and back, so those origins must be navigable too.
+    //
+    // This compares ORIGINS. It used to use `url.startsWith(BACKEND_URL)`, which is
+    // bypassable: `new URL('http://127.0.0.1:3199@evil.example/steal')` has the
+    // literal prefix `http://127.0.0.1:3199` but its real origin is
+    // `http://evil.example`. The window would navigate there, the preload would
+    // re-run for the new document, and the attacker's page would be handed
+    // `window.workosDesktop` — the bridge to the OS keychain holding the AI keys.
+    //
+    // Any string containing userinfo (`user:pass@host`) is refused outright, which
+    // also covers the same trick against the other allowed URLs.
+    let parsed = null;
+    try {
+      parsed = new URL(url);
+    } catch {
+      parsed = null;
+    }
+
+    const hasUserinfo = Boolean(parsed && parsed.username) || Boolean(parsed && parsed.password);
     const allowed =
-      [BACKEND_URL, DEV_SERVER_URL].some((u) => url.startsWith(u)) || isAuthOrigin(url);
+      !hasUserinfo &&
+      parsed !== null &&
+      (parsed.origin === BACKEND_URL ||
+        parsed.origin === new URL(DEV_SERVER_URL).origin ||
+        isAuthOrigin(url));
+
     if (!allowed) {
       event.preventDefault();
       if (/^https?:\/\//.test(url)) void shell.openExternal(url);
@@ -287,7 +348,15 @@ async function createWindow() {
   const target = isDev ? DEV_SERVER_URL : BACKEND_URL;
   await mainWindow.loadURL(target);
 
-  if (isDev) mainWindow.webContents.openDevTools({ mode: 'detach' });
+  // DevTools used to open automatically on every development launch. It made the app
+  // look like a debug build and left a second window behind that the user then had to
+  // close, which is a poor first impression of a desktop application.
+  //
+  // Now opt-in: set NEXGPT_DEVTOOLS=1, or press F12 / Ctrl+Shift+I, which still work
+  // because devTools stays enabled for unpackaged runs.
+  if (isDev && process.env.NEXGPT_DEVTOOLS === '1') {
+    mainWindow.webContents.openDevTools({ mode: 'detach' });
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -358,12 +427,36 @@ function assertSlot(slot) {
 }
 
 /**
+ * Refuses an IPC call that did not come from the app's own top-level frame.
+ *
+ * The slot allowlist decides WHICH secret can be touched. This decides WHO is asking,
+ * and it was missing entirely - every handler took `_event` and discarded it, so an
+ * iframe, the Google sign-in popup, or any page reached by the navigation bypass above
+ * could call `secrets:get` and receive the plaintext AI provider key.
+ *
+ * The check is deliberately strict: the sender must be the main window AND its frame
+ * must be the top-level one. A sub-frame - however same-origin - is refused.
+ */
+function assertTrustedSender(event) {
+  const wc = mainWindow && mainWindow.webContents;
+  if (!wc || event.sender !== wc) {
+    throw new Error('Untrusted IPC sender');
+  }
+  if (event.senderFrame && event.senderFrame !== wc.mainFrame) {
+    throw new Error('Untrusted IPC frame');
+  }
+}
+
+/**
  * Whether the OS will actually protect what we hand it.
  *
  * Reported honestly rather than assumed: on Linux this is false without a
  * keyring daemon, and the renderer needs to know so it can tell the operator.
  */
-ipcMain.handle('secrets:available', () => safeStorage.isEncryptionAvailable());
+ipcMain.handle('secrets:available', (event) => {
+  assertTrustedSender(event);
+  return safeStorage.isEncryptionAvailable();
+});
 
 /**
  * Encrypts a secret and writes it.
@@ -372,7 +465,8 @@ ipcMain.handle('secrets:available', () => safeStorage.isEncryptionAvailable());
  * here rather than assumed, because on a fresh profile it does not exist and a
  * bare writeFile would fail.
  */
-ipcMain.handle('secrets:set', (_event, slot, value) => {
+ipcMain.handle('secrets:set', (event, slot, value) => {
+  assertTrustedSender(event);
   assertSlot(slot);
   if (typeof value !== 'string' || value.length === 0) {
     throw new Error('A non-empty string is required');
@@ -394,7 +488,8 @@ ipcMain.handle('secrets:set', (_event, slot, value) => {
  * "nothing stored" is a normal state the UI must handle, not an error. The
  * renderer then falls back rather than being handed an error it cannot act on.
  */
-ipcMain.handle('secrets:get', (_event, slot) => {
+ipcMain.handle('secrets:get', (event, slot) => {
+  assertTrustedSender(event);
   assertSlot(slot);
   if (!safeStorage.isEncryptionAvailable()) return null;
   const file = secretFile(slot);
@@ -409,7 +504,8 @@ ipcMain.handle('secrets:get', (_event, slot) => {
 });
 
 /** Removes a stored secret. Safe to call when nothing is stored. */
-ipcMain.handle('secrets:delete', (_event, slot) => {
+ipcMain.handle('secrets:delete', (event, slot) => {
+  assertTrustedSender(event);
   assertSlot(slot);
   const file = secretFile(slot);
   if (fs.existsSync(file)) fs.rmSync(file, { force: true });
@@ -417,20 +513,24 @@ ipcMain.handle('secrets:delete', (_event, slot) => {
 });
 
 /** Reports whether a slot holds something. Never the value. */
-ipcMain.handle('secrets:has', (_event, slot) => {
+ipcMain.handle('secrets:has', (event, slot) => {
+  assertTrustedSender(event);
   assertSlot(slot);
   return fs.existsSync(secretFile(slot));
 });
 
 /** Reports whether the backend came up, so the UI can explain itself. */
-ipcMain.handle('desktop:backend-status', () => ({
-  backendUrl: BACKEND_URL,
-  dev: isDev,
-  platform: process.platform,
-  versions: {
-    app: app.getVersion(),
-    electron: process.versions.electron,
-    chrome: process.versions.chrome,
-    node: process.versions.node,
-  },
-}));
+ipcMain.handle('desktop:backend-status', (event) => {
+  assertTrustedSender(event);
+  return {
+    backendUrl: BACKEND_URL,
+    dev: isDev,
+    platform: process.platform,
+    versions: {
+      app: app.getVersion(),
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      node: process.versions.node,
+    },
+  };
+});

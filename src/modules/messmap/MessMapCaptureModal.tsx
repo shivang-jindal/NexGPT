@@ -10,7 +10,18 @@ import {
 } from '../../shared';
 
 export const MessMapCaptureModal: React.FC = () => {
-  const { captureOpen, setCaptureOpen, addCapture, pushToast } = useWorkOSStore();
+  // This modal is intentionally NOT bound to `ui.captureOpen`.
+  //
+  // It used to be, which meant it and the plain `CaptureModal` (rendered by
+  // `<Overlays />`, bound to `ui.captureOpen`) both flipped open on the same flag:
+  // two stacked dialogs, two competing `body.style.overflow` effects, and two Escape
+  // handlers calling onClose twice. They are also different UIs - this one extracts
+  // entities with the AI facade, that one is a plain note.
+  //
+  // Local state is the correct scope: the shortcut is global, but the dialog only
+  // means anything on the MessMap surface, and nothing outside this component reads it.
+  const [captureOpen, setCaptureOpen] = React.useState(false);
+  const { addCapture, pushToast } = useWorkOSStore();
   const [text, setText] = React.useState('');
   const [loading, setLoading] = React.useState(false);
 

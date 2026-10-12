@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { scopedKey } from '@/shared/store/storageScope';
 import { uid } from '@/shared/utils/id';
 import {
   DEFAULT_FREE_MODEL,
@@ -6,7 +7,16 @@ import {
   type GeminiTurn,
 } from '@/modules/ai/utils/geminiClient';
 
-const STORAGE_KEY = 'workos::chats::v1';
+/**
+ * Base key for chat history, namespaced per account.
+ *
+ * Was a fixed string shared by every account on the machine, so a second operator
+ * inherited the first operator's transcripts. `scopedKey` returns the base unchanged
+ * when nobody is signed in, which is the documented unconfigured-build behaviour.
+ */
+const STORAGE_KEY_BASE = 'workos::chats::v1';
+
+const STORAGE_KEY = (): string => scopedKey(STORAGE_KEY_BASE);
 
 export interface ChatSession {
   id: string;
@@ -44,7 +54,7 @@ function persist(state: ChatState): void {
       ...s,
       turns: s.turns.slice(-MAX_TURNS),
     }));
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, sessions }));
+    window.localStorage.setItem(STORAGE_KEY(), JSON.stringify({ ...state, sessions }));
   } catch {
     /* quota or private mode — history stays in memory for this session */
   }
@@ -53,7 +63,7 @@ function persist(state: ChatState): void {
 function load(): ChatState {
   if (typeof window === 'undefined') return { sessions: [], activeId: null };
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(STORAGE_KEY());
     if (!raw) return { sessions: [], activeId: null };
     const parsed = JSON.parse(raw) as Partial<ChatState>;
     if (!Array.isArray(parsed.sessions)) return { sessions: [], activeId: null };

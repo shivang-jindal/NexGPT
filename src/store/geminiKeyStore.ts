@@ -10,8 +10,22 @@ import {
   usingKeychain,
   writeSecrets,
 } from '@/shared/services/secretStore';
+import { scopedKey } from '@/shared/store/storageScope';
 
-const STORAGE_KEY = 'workos::gemini-keys::v1';
+/**
+ * Base key for the AI key pool, namespaced per account.
+ *
+ * This was a fixed string - `workos::gemini-keys::v1` - shared by every account on the
+ * machine. A second operator signing in inherited the first operator's live API keys
+ * and could spend their paid quota. Every other persisted store goes through
+ * `scopedKey()`; this one did not, and nothing in the codebase noticed.
+ *
+ * With no signed-in account `scopedKey` returns the base key unchanged, which is the
+ * documented behaviour for an unconfigured build.
+ */
+const STORAGE_KEY_BASE = 'workos::gemini-keys::v1';
+
+const STORAGE_KEY = (): string => scopedKey(STORAGE_KEY_BASE);
 
 const uid = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -73,7 +87,7 @@ interface StoredPool {
 function loadStored(): StoredPool {
   if (typeof window === 'undefined') return { keys: [], activeKeyId: null };
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(STORAGE_KEY());
     if (!raw) return { keys: [], activeKeyId: null };
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return { keys: [], activeKeyId: null };
@@ -127,7 +141,7 @@ function save(keys: GeminiKey[], activeKeyId: string | null): void {
   const writeLocal = (withSecrets: boolean) => {
     try {
       window.localStorage.setItem(
-        STORAGE_KEY,
+        STORAGE_KEY(),
         JSON.stringify({
           keys: withSecrets ? keys : metadata,
           activeKeyId,

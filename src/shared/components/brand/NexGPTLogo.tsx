@@ -62,7 +62,15 @@ export interface NexGPTLogoProps {
   className?: string;
 }
 
-/** Mark plus wordmark, as used in the sidebar and the mobile header. */
+/**
+ * Mark plus wordmark, as used in the sidebar and the mobile header.
+ *
+ * The tagline sits at ink-600 rather than ink-500. The palette is inverted - ink-50 is
+ * near-black and ink-950 is near-white - so the low numbers are the DARK ones and the
+ * high numbers are the LIGHT ones. ink-500 (#a8aeb6) is legible; the dim greys people
+ * reach for first, ink-400 (#363b43) and below, are almost invisible on the dark
+ * backdrop and were what made the sign-in screen look washed out.
+ */
 export const NexGPTLogo: React.FC<NexGPTLogoProps> = ({
   size = 36,
   markOnly = false,
@@ -73,10 +81,10 @@ export const NexGPTLogo: React.FC<NexGPTLogoProps> = ({
     <NexGPTMark size={size} />
     {markOnly ? null : (
       <div className="min-w-0 flex-1">
-        <p className="font-display text-sm font-bold tracking-tight text-ink-950">
+        <p className="font-display text-base font-bold tracking-tight text-ink-950">
           NexGPT
         </p>
-        <p className="truncate text-[11px] text-ink-500">{tagline}</p>
+        <p className="truncate text-[11px] text-ink-600">{tagline}</p>
       </div>
     )}
   </div>
