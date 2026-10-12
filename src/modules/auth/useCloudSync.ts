@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getFirestoreDb } from '@/shared/services/firebase/client';
 import {
   pushProfile,
@@ -77,6 +77,15 @@ export function useCloudSync(): void {
   // The account whose initial pull has already been applied. Without this, a
   // re-render during sign-in could apply the same remote state twice.
   const pulled = useRef<string | null>(null);
+  // Mirrors `pulled` as React state so the PUSH effect re-runs once the pull lands.
+  //
+  // This was the reason nothing was ever uploaded. The push effect's only guard was
+  // `pulled.current !== uid`, and it ran in the same commit as the pull effect, which
+  // had only reached its first `await` - so `pulled.current` was still null, the
+  // effect returned, and its dependency array was `[uid]`, which never changes again
+  // while the component is mounted. Setting a ref does not re-render, so the effect
+  // was never given another chance. Sync was silently pull-only.
+  const [pullComplete, setPullComplete] = useState(false);
   // Suppresses pushes while the pull is being applied, so adopting remote state
   // does not immediately push it back.
   const applyingRemote = useRef(false);
@@ -105,6 +114,7 @@ export function useCloudSync(): void {
       if (!db) {
         dbRef.current = null;
         pulled.current = uid;
+        setPullComplete(true);
         markSynced();
         return;
       }
@@ -150,6 +160,8 @@ export function useCloudSync(): void {
           applyingRemote.current = false;
 
           pulled.current = uid;
+
+          setPullComplete(true);
           markSynced();
         } catch (err) {
           // The account stays usable on local data — deliberately not a hard
@@ -158,6 +170,7 @@ export function useCloudSync(): void {
           // write being rejected on every sign-in went unnoticed.
           applyingRemote.current = false;
           pulled.current = uid;
+          setPullComplete(true);
           lastSyncError.current = describeSyncError(err);
           // eslint-disable-next-line no-console
           console.error('[nexgpt] cloud sync failed for this account:', lastSyncError.current);
@@ -231,7 +244,7 @@ export function useCloudSync(): void {
       unsubA();
       unsubB();
     };
-  }, [uid]);
+  }, [uid, pullComplete]);
 
   /* ---- flush on the way out ------------------------------------------- */
   /* ---- flush on sign-out ------------------------------------------- */

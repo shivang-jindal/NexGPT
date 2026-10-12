@@ -850,18 +850,37 @@ export const useWorkOSWholesalerStore = create<WorkOSState>((set, get) => ({
 /**
  * Lazily rehydrates from localStorage and keeps the slice persisted.
  *
- * Mounted once from `App` so the textile domain survives reloads just like
- * the project domain.
+ * Mounted once from `App` so the textile domain survives reloads just like the
+ * project domain.
+ *
+ * ## Why this takes the uid
+ *
+ * This effect used to have empty dependencies and ran on first paint. That is before
+ * `AuthProvider` learns who is signed in, so `storageKey()` - which resolves through
+ * `scopedKey()` - returned the UNSCOPED base key. Two consequences:
+ *
+ *   1. The read loaded the shared bucket, not this account's, so a second operator on
+ *      the machine saw the first operator's stock and contacts.
+ *   2. The write subscriber resolves the key fresh on every mutation, so the first
+ *      edit after sign-in persisted that shared state OVER the signed-in account's
+ *      real records. Data loss, not just leakage.
+ *
+ * Taking the uid and using it as a dependency makes hydration re-run per account, which
+ * is what the guarantee in `storageScope.ts` actually requires.
  */
-export function useWholesalerPersistence(): void {
+export function useWholesalerPersistence(uid?: string | null): void {
   useEffect(() => {
-    // Rehydrate first (once).
+    // Nothing is attributed to an account yet. Reading now would hit the shared
+    // bucket, and writing now would seed the next account with it.
+    if (!uid) return;
+
+    // Rehydrate for THIS account.
     let parsed: Partial<WorkOSState> | null = null;
     let hadStored = false;
     try {
       // First sign-in on this machine claims any pre-sign-in data, which
       // has no account attribution. No-op once the account has its own bucket.
-      if (!hadStored) adoptLegacyState('workos-wholesaler::v1');
+      adoptLegacyState('workos-wholesaler::v1');
 
       const raw = window.localStorage.getItem(storageKey());
       if (raw) {
@@ -896,14 +915,18 @@ export function useWholesalerPersistence(): void {
       }
     });
 
-    // Report whether this session started from disk, for diagnostics.
+    // Report whether this account started from disk, for diagnostics. Accurate now
+    // that hydration is per-account: previously this fired on every app start because
+    // it always read the empty shared bucket.
     if (!hadStored) {
       // eslint-disable-next-line no-console
-      console.info('[workos] first run — seeded the wholesaler demo catalogue');
+      console.info('[workos] no stored data for this account — seeded the demo catalogue');
     }
 
     return unsubscribe;
-  }, []);
+    // `uid` is the dependency that matters: hydration must re-run per account, and
+    // must not run at all while signed out.
+  }, [uid]);
 }
 
 /**

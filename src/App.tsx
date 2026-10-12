@@ -77,7 +77,7 @@ import { NexGPTLogo, NexGPTMark } from './shared/components/brand/NexGPTLogo';
 import { GeminiSidebar } from './shared/components/ai/GeminiSidebar';
 import { GuidePage } from './modules/guide/GuidePage';
 import { SettingsPage } from './modules/settings/SettingsPage';
-import { useAuth, AuthProvider } from './modules/auth/authContext';
+import { useAuth, useUid, AuthProvider } from './modules/auth/authContext';
 import { useCloudSync } from './modules/auth/useCloudSync';
 import SignInScreen, { AuthBootScreen } from './modules/auth/SignInScreen';
 
@@ -605,17 +605,33 @@ const CloudSyncHost: React.FC = () => {
 };
 
 function Shell() {
+  const { status } = useAuth();
+  const uid = useUid();
+
   // Rehydrate + persist the textile/wholesaler slice (inventory, WhatsApp, AI,
   // automation) alongside the project slice the store handles internally.
   //
-  // This hook must be called unconditionally, so it sits above the auth gate.
-  // That is safe only because persistence is keyed per account — see
-  // `useWholesalerPersistence`, which reads the uid and namespaces localStorage
-  // accordingly. With a single shared key, signing in as a second account on
-  // the same machine would load the first account's records into the session.
-  useWholesalerPersistence();
+  // Called unconditionally, above the auth gate, so hook order is stable. The uid is
+  // passed in and used as the effect's dependency: hydration must happen per account
+  // and must not happen at all while signed out. Previously this ran once on first
+  // paint with empty deps, which is before the account is known - so it read the
+  // shared unscoped key and then persisted that state over the signed-in account's
+  // real records on the first edit.
+  useWholesalerPersistence(uid);
 
-  const { status } = useAuth();
+  // The project store initialises at MODULE IMPORT, which is strictly before any
+  // account is known - so `initialStateFromPersisted()` resolved `scopedKey()` with no
+  // uid and read the shared unscoped bucket. A second operator therefore started from
+  // the first operator's projects, and the persistence subscriber then wrote that
+  // over their real records on the first edit.
+  //
+  // Re-hydrate now that the account is known. `setStorageScope` is a module-level
+  // write performed synchronously in the auth callback, so it has already happened by
+  // the time this effect runs.
+  React.useEffect(() => {
+    if (!uid) return;
+    useWorkOSStore.getState().hydrate();
+  }, [uid]);
 
   // Nothing behind the gate renders until the session is resolved. Returning
   // early also guarantees the routes below never mount, so a page cannot read
