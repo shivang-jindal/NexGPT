@@ -37,6 +37,18 @@ const PATTERNS = [
   { re: /\bAIza[0-9A-Za-z_-]{30,}/g, why: 'Google API key' },
   { re: /xox[baprs]-[A-Za-z0-9-]{10,}/g, why: 'Slack token' },
   { re: /\bgh[pousr]_[A-Za-z0-9]{30,}/g, why: 'GitHub token' },
+
+  // The AI providers this app supports. A review found none of these were matched, so
+  // a key pasted into a VITE_ variable shipped in the bundle undetected - which is the
+  // one thing this scan exists to prevent.
+  //
+  // Longest-prefix-first so the failure names the provider rather than "an sk- key".
+  // The bare `sk-` rule needs a 32-character tail: real OpenAI keys are far longer, and
+  // minified JavaScript plus ordinary prose must not match it.
+  { re: /\bsk-ant-[A-Za-z0-9_-]{20,}/g, why: 'Anthropic API key' },
+  { re: /\bsk-or-v1-[A-Za-z0-9]{20,}/g, why: 'OpenRouter API key' },
+  { re: /\bsk-proj-[A-Za-z0-9_-]{20,}/g, why: 'OpenAI project API key' },
+  { re: /\bsk-[A-Za-z0-9]{32,}/g, why: 'OpenAI-style API key' },
 ];
 
 /**

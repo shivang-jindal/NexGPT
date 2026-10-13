@@ -71,12 +71,25 @@ const SECRET_NAME_PATTERNS = [
   { re: /SERVICE[_-]?ROLE/i, why: 'the Supabase service-role key, which bypasses RLS' },
   { re: /PRIVATE[_-]?KEY/i, why: 'a private key' },
   { re: /PASSWORD|PASSWD/i, why: 'a password' },
+  { re: /PASSPHRASE/i, why: 'a passphrase' },
   { re: /CREDENTIAL/i, why: 'a credential' },
   { re: /ADMIN/i, why: 'an admin credential' },
   { re: /ACCESS[_-]?KEY/i, why: 'an access key (Cloudflare R2, AWS, …)' },
   { re: /API[_-]?KEY/i, why: 'an API key' },
   { re: /TOKEN/i, why: 'a token' },
   { re: /AUTH[_-]?KEY/i, why: 'an auth key' },
+  // Added after a review found the AI providers this app actually talks to were not
+  // covered by the value patterns below. These names are the other half of the same
+  // gap: a variable called VITE_ANTHROPIC_KEY or VITE_OPENAI_TOKEN reads as harmless
+  // next to VITE_FIREBASE_API_KEY, which IS legitimate.
+  { re: /ANTHROPIC/i, why: 'an Anthropic credential' },
+  { re: /OPENAI/i, why: 'an OpenAI credential' },
+  { re: /OPENROUTER/i, why: 'an OpenRouter credential' },
+  { re: /\bSK[-_](OR|ANT)?/i, why: 'an AI provider key' },
+  { re: /COOKIE/i, why: 'a session cookie' },
+  { re: /SESSION[_-]?(ID|KEY|TOKEN)/i, why: 'a session credential' },
+  { re: /LICENCE[_-]?KEY|LICENSE[_-]?KEY/i, why: 'a licence key' },
+  { re: /\bCERT(IFICATE)?[_-]?(KEY|PASS)/i, why: 'a certificate credential' },
 ];
 
 /** Value shapes that indicate real key material rather than ordinary config. */
@@ -94,6 +107,20 @@ const SECRET_VALUE_PATTERNS = [
   { re: /xox[baprs]-[A-Za-z0-9-]{10,}/, why: 'a Slack token' },
   { re: /\bgh[pousr]_[A-Za-z0-9]{30,}/, why: 'a GitHub token' },
   { re: /\b[A-Fa-f0-9]{64}\b/, why: 'a 64-char hex string (a hash or a raw key)' },
+
+  // The AI providers this app actually supports. Without these the gate was
+  // decoration: an Anthropic key pasted into a VITE_ variable passed both guards and
+  // shipped in the bundle, which is the precise failure the scan exists to prevent.
+  //
+  // Ordered longest-prefix-first so `sk-ant-` and `sk-or-v1-` are reported with their
+  // own provider rather than falling through to the bare `sk-` rule.
+  { re: /\bsk-ant-[A-Za-z0-9_-]{20,}/, why: 'an Anthropic API key' },
+  { re: /\bsk-or-v1-[A-Za-z0-9]{20,}/, why: 'an OpenRouter API key' },
+  { re: /\bsk-proj-[A-Za-z0-9_-]{20,}/, why: 'an OpenAI project API key' },
+  // Bare `sk-`: requires a long tail so ordinary prose and minified identifiers do
+  // not match. Real OpenAI keys are ~48 characters after the prefix.
+  { re: /\bsk-[A-Za-z0-9]{32,}/, why: 'an OpenAI-style API key' },
+  { re: /\bAIza[0-9A-Za-z_-]{30,}/, why: 'a Google API key (Gemini)' },
 ];
 
 /* ------------------------------------------------------------------ */
