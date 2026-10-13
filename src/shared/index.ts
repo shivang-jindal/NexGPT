@@ -42,6 +42,7 @@ export type { AIProvider, ExtractResult, AutopsyDelta } from './ai/AIFacade';
 /* ui primitives */
 export {
   Badge,
+  criticalityVariant,
   SeverityBadge,
   PriorityBadge,
   StatusBadge,

@@ -3,9 +3,17 @@ import { AlertTriangle, AlertCircle, AlertOctagon, Info, Radar } from 'lucide-re
 import type { Finding, Severity } from '../../shared/types';
 import { cn } from '../../shared/utils/cn';
 
-/** Buckets a `Finding['severity']` into one of the four display buckets. */
+/**
+ * Buckets a `Finding['severity']` into one of the four display buckets.
+ *
+ * The `String(...).toLowerCase()` shim that used to wrap the subject is gone. It existed
+ * only because `FindingSeverity` admitted both `'HIGH'` and `'high'`; the type is now
+ * single-case and `normaliseFinding` collapses persisted records on ingest, so switching
+ * on the value directly is both correct and exhaustive — a new member of the union now
+ * fails to compile here instead of silently landing in `default`.
+ */
 function bucket(severity: Finding['severity']): Severity {
-  switch (String(severity).toLowerCase()) {
+  switch (severity) {
     case 'critical':
       return 'critical';
     case 'high':

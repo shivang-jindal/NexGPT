@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
+import { useFocusTrap } from '@/shared/hooks/useFocusTrap';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -187,13 +188,39 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return () => window.removeEventListener('keydown', handler);
   }, [open, results, activeIndex, select, onClose]);
 
+  /**
+   * Focus containment.
+   *
+   * The input is already focused on open, but nothing stopped Tab from walking out of the
+   * palette and into the page behind it, and nothing returned focus to the opener on close.
+   * `onClose` is deliberately not passed: this component's own listener already handles
+   * Escape alongside Arrow/Enter, and handing it to the hook too would close the palette
+   * twice per keypress.
+   */
+  const panelRef = useFocusTrap<HTMLDivElement>(open);
+
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [open]);
+
   if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-[95] animate-fade-in">
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} aria-hidden />
       <div className="relative z-10 mx-auto mt-[12vh] w-full max-w-xl px-4">
-        <div className="overflow-hidden rounded-xl2 border border-panel-border bg-panel shadow-pop animate-pop">
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Search"
+          className="overflow-hidden rounded-xl2 border border-panel-border bg-panel shadow-pop animate-pop"
+        >
           <div className="p-3 border-b border-white/10 border-ink-800">
             <Input
               ref={inputRef}

@@ -5,6 +5,7 @@ import {
   Drawer,
   Button,
   Badge,
+  Chip,
   Progress,
   Textarea,
   cn,
@@ -159,7 +160,7 @@ export const AIMetaDrawer: React.FC<AIMetaDrawerProps> = ({
             </h4>
             <span className="text-xs font-semibold text-ink-700">{pct}%</span>
           </div>
-          <Progress value={pct} variant={variant as any} />
+          <Progress value={pct} variant={variant} />
           <p className="mt-2 text-xs text-ink-500">
             Model confidence in this extracted {entityType.toLowerCase()}.
           </p>
@@ -226,15 +227,22 @@ export const AIMetaDrawer: React.FC<AIMetaDrawerProps> = ({
             Quick actions
           </h4>
           <div className="flex flex-wrap gap-2">
-            <Badge aiStatus="CONFIRMED" size="md" className="cursor-pointer" onClick={() => confirmAI(entityType, entity.id)}>
+            {/*
+              These were `<Badge onClick>`, i.e. a `<span>` carrying an onClick. They
+              looked clickable and were completely unreachable by keyboard — no role, not
+              focusable, Enter and Space did nothing — so an entity's AI status could only
+              be changed with a mouse. `Chip` renders a real `<button>` when it is given
+              an onClick, which is what these always were.
+            */}
+            <Chip variant="success" size="sm" onClick={() => confirmAI(entityType, entity.id)}>
               Mark confirmed
-            </Badge>
-            <Badge aiStatus="INFERRED" size="md" className="cursor-pointer" onClick={() => updateEntity(entityType, entity.id, { aiStatus: 'INFERRED' })}>
+            </Chip>
+            <Chip variant="warning" size="sm" onClick={() => updateEntity(entityType, entity.id, { aiStatus: 'INFERRED' })}>
               Mark inferred
-            </Badge>
-            <Badge aiStatus="UNCERTAIN" size="md" className="cursor-pointer" onClick={() => markUncertainAI(entityType, entity.id)}>
+            </Chip>
+            <Chip variant="danger" size="sm" onClick={() => markUncertainAI(entityType, entity.id)}>
               Mark uncertain
-            </Badge>
+            </Chip>
           </div>
         </section>
       </div>

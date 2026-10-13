@@ -130,7 +130,7 @@ export default function RestoreSnapshotDialog({
 
   if (variant === 'drawer') {
     return (
-      <Drawer open={open} onClose={onClose} title={'' as any} side="right" size="md">
+      <Drawer open={open} onClose={onClose} title={undefined} side="right" size="md">
         <div className="p-6 space-y-6">
           <button
             type="button"

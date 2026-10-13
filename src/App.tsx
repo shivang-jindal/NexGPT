@@ -51,6 +51,8 @@ import { ProjectRequirementsTab } from './modules/projects/tabs/ProjectRequireme
 import { ProjectCapturesTab } from './modules/projects/tabs/ProjectCapturesTab';
 import { ProjectContextTab } from './modules/projects/tabs/ProjectContextTab';
 import { ProjectDecisionsTab } from './modules/projects/tabs/ProjectDecisionsTab';
+import { ProjectBlockersTab } from './modules/projects/tabs/ProjectBlockersTab';
+import { ProjectTimelineTab } from './modules/projects/tabs/ProjectTimelineTab';
 import { ContextosPage } from './modules/contextos';
 import { AutopsyPage } from './modules/autopsy/AutopsyPage';
 import { LessonsPage } from './modules/autopsy/LessonsPage';
@@ -660,6 +662,8 @@ function Shell() {
               <Route path="captures" element={<ProjectCapturesTab />} />
               <Route path="context" element={<ProjectContextTab />} />
               <Route path="decisions" element={<ProjectDecisionsTab />} />
+          <Route path="blockers" element={<ProjectBlockersTab />} />
+          <Route path="timeline" element={<ProjectTimelineTab />} />
             </Route>
             <Route path="/contextos" element={<ContextosPage />} />
 

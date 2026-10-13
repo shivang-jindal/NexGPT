@@ -8,6 +8,7 @@ export {
   type BadgeVariant,
   type BadgeSize,
 } from './Badge';
+export { criticalityVariant } from './Badge';
 export {
   Card,
   CardHeader,

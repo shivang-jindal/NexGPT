@@ -24,10 +24,26 @@ const field = (hasError: boolean) =>
   );
 
 const TextInput = React.forwardRef<HTMLInputElement, InputProps>(function Input(
-  { className, wrapperClassName, leftAddon, rightAddon, label, error, hint, ...props },
+  { className, wrapperClassName, leftAddon, rightAddon, label, error, hint, id, ...props },
   ref,
 ) {
   const hasError = error != null && error !== false;
+
+  /**
+   * Wiring the label to the control.
+   *
+   * This previously rendered a `<label>` with no `htmlFor` next to an `<input>` with
+   * no `id`, so the two were only visually adjacent. A label that is not associated
+   * with its control is not a label: clicking it does nothing, and a screen reader has no
+   * programmatic relationship to announce.
+   *
+   * `useId` supplies a stable id per instance. An explicit `id` prop still wins, so a
+   * caller needing to point an external `<label htmlFor>` at this field - or a test
+   * needing a predictable handle - can supply one.
+   */
+  const generatedId = React.useId();
+  const inputId = id ?? generatedId;
+  const messageId = `${inputId}-message`;
 
   const control =
     leftAddon || rightAddon ? (
@@ -43,11 +59,13 @@ const TextInput = React.forwardRef<HTMLInputElement, InputProps>(function Input(
         {leftAddon && <div className="flex items-center pl-3 text-ink-600">{leftAddon}</div>}
         <input
           ref={ref}
+          id={inputId}
           className={cn(
             'h-full flex-1 bg-transparent px-3 text-sm text-ink-900 placeholder:text-ink-600 focus:outline-none',
             className,
           )}
           aria-invalid={hasError || undefined}
+          aria-describedby={error || hint ? messageId : undefined}
           {...props}
         />
         {rightAddon && <div className="flex items-center pr-3 text-ink-600">{rightAddon}</div>}
@@ -57,6 +75,7 @@ const TextInput = React.forwardRef<HTMLInputElement, InputProps>(function Input(
         ref={ref}
         className={cn(field(hasError), className)}
         aria-invalid={hasError || undefined}
+        aria-describedby={error || hint ? messageId : undefined}
         {...props}
       />
     );
@@ -66,15 +85,15 @@ const TextInput = React.forwardRef<HTMLInputElement, InputProps>(function Input(
   return (
     <div className={cn('w-full', wrapperClassName)}>
       {label ? (
-        <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink-500">
+        <label htmlFor={inputId} className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink-500">
           {label}
         </label>
       ) : null}
       {control}
       {error ? (
-        <p className="mt-1.5 text-xs font-medium text-rose-300">{error}</p>
+        <p id={messageId} className="mt-1.5 text-xs font-medium text-rose-300">{error}</p>
       ) : hint ? (
-        <p className="mt-1.5 text-xs text-ink-500">{hint}</p>
+        <p id={messageId} className="mt-1.5 text-xs text-ink-500">{hint}</p>
       ) : null}
     </div>
   );

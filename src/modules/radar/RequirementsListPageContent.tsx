@@ -17,6 +17,7 @@ import {
   CardContent,
   Button,
   Badge,
+  criticalityVariant,
   cn,
 } from '../../shared';
 import type { Requirement, Finding, Severity, FindingType } from '../../shared/types';
@@ -171,12 +172,14 @@ export const RequirementsListPageContent: React.FC<RequirementsListPageContentPr
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge
-                              variant={`criticality-${r.criticality}` as any}
-                              size="sm"
-                            >
-                              {r.criticality}
-                            </Badge>
+{/* Rendered only when a criticality is actually set. `criticality` is optional
+ * on the domain type, so this previously emitted an empty pill whose variant was
+ * the unmapped string "criticality-undefined". */}
+                            {criticalityVariant(r.criticality) && (
+                              <Badge variant={criticalityVariant(r.criticality)} size="sm">
+                                {r.criticality}
+                              </Badge>
+                            )}
                             <Badge aiStatus={r.aiStatus} size="sm">
                               AI
                             </Badge>

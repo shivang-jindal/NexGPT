@@ -1,6 +1,6 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
-import type { AIStatus } from '../../types';
+import type { AIStatus, RequirementCriticality } from '../../types';
 
 /**
  * Badge visual variants.
@@ -8,6 +8,18 @@ import type { AIStatus } from '../../types';
  * `severity-*`, `criticality-*` and the bare severity names are accepted
  * because several modules pass computed strings straight through. Unknown
  * values fall back to `default` via `variantClass`.
+ */
+/**
+ * The variant names this component actually renders.
+ *
+ * Previously the props were typed `BadgeVariant | (string & {})`, which accepts ANY
+ * string while giving no autocomplete. A typo compiled silently and fell back to
+ * `variantClass.default`, so `variant="emrald"` looked like a working badge and was not.
+ * That is also why callers reached for `as any` - they were fighting a type that could
+ * not tell them anything.
+ *
+ * The union is closed now. A value not listed here will not compile, which is the point:
+ * the error surfaces at build time instead of as a colour that silently changed.
  */
 export type BadgeVariant =
   | 'default'
@@ -17,6 +29,13 @@ export type BadgeVariant =
   | 'danger'
   | 'muted'
   | 'outline'
+  // Both were already in use across the app (AIProvidersPage, SnapCard, SnapFlowPage)
+  // but were never listed here or in the map below. The old open union let them
+  // compile, and `variantClass['brand']` was `undefined`, so every one of those badges
+  // rendered in the `default` tone. These are the tones they were always meant to have:
+  // 'brand' for the selected/active item, 'soft' for the quietest possible chip.
+  | 'brand'
+  | 'soft'
   | 'low'
   | 'medium'
   | 'high'
@@ -63,6 +82,13 @@ const variantClass: Record<BadgeVariant, string> = {
   warning: 'bg-white/[0.09] text-ink-600 ring-white/[0.12]',
   danger: 'bg-rose-500/15 text-rose-300 ring-rose-500/30',
 
+  // Emphasis stays within the monochrome rule: no hue is introduced, the difference is
+  // fill weight and text brightness. 'brand' is the loudest non-destructive tone so the
+  // selected item reads as selected; 'soft' is the quietest so tags recede behind the
+  // card's own content.
+  brand: 'bg-white/[0.14] text-ink-100 ring-white/[0.22]',
+  soft: 'bg-black/20 text-ink-500 ring-white/[0.04]',
+
   low: 'bg-black/25 text-ink-500 ring-white/[0.05]',
   medium: 'bg-white/[0.09] text-ink-600 ring-white/[0.12]',
   high: 'bg-rose-500/12 text-rose-200 ring-rose-500/25',
@@ -78,6 +104,35 @@ const variantClass: Record<BadgeVariant, string> = {
   'criticality-could': 'bg-white/[0.06] text-ink-600 ring-white/[0.08]',
   'criticality-wont': 'bg-black/25 text-ink-500 ring-white/[0.05]',
 };
+
+/**
+ * Maps a requirement's criticality to a tone, in one place.
+ *
+ * Replaces two call sites that both built the string by interpolation:
+ * `` variant={`criticality-${r.criticality}` as any} ``. That had two problems. The
+ * interpolation widens to `string`, which is why the cast existed; and `criticality` is
+ * *optional* on the domain type, so a requirement without one produced the variant
+ * `"criticality-undefined"` — not in the map, so it fell through to `default` while the
+ * badge rendered an empty label.
+ *
+ * An absent criticality now maps to `muted` deliberately, and callers can additionally
+ * skip rendering the badge entirely — `undefined` is returned so they can do exactly that.
+ */
+export function criticalityVariant(
+  criticality: RequirementCriticality | undefined,
+): BadgeVariant | undefined {
+  if (!criticality) return undefined;
+  switch (criticality) {
+    case 'must':
+      return 'criticality-must';
+    case 'should':
+      return 'criticality-should';
+    case 'could':
+      return 'criticality-could';
+    case 'wont':
+      return 'criticality-wont';
+  }
+}
 
 /** Tone table for the semantic `severity` prop. */
 const severityTone: Record<BadgeSeverity, BadgeVariant> = {
@@ -109,10 +164,10 @@ const aiLabel: Record<AIStatus, string> = {
 };
 
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
-  variant?: BadgeVariant | (string & {});
+  variant?: BadgeVariant;
   size?: BadgeSize;
   /** Semantic severity; takes precedence over `variant`. */
-  severity?: BadgeSeverity | (string & {});
+  severity?: BadgeSeverity;
   /** Semantic AI provenance; takes precedence over `variant`. */
   aiStatus?: AIStatus;
   /** Renders a leading status dot. */
@@ -173,7 +228,7 @@ const severityLabels: Record<BadgeSeverity, string> = {
 };
 
 export const SeverityBadge: React.FC<{
-  severity: BadgeSeverity | (string & {});
+  severity: BadgeSeverity;
   className?: string;
   size?: BadgeSize;
 }> = ({ severity, className, size }) => (

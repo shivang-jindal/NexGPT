@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { useFocusTrap } from '@/shared/hooks/useFocusTrap';
 import { cn } from '@/lib/utils';
 import { X } from 'lucide-react';
 
@@ -58,15 +59,6 @@ export const Drawer: React.FC<DrawerProps> = ({
   const resolvedDescription = description ?? subtitle;
 
   useEffect(() => {
-    if (!open || !closeOnEsc) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [open, closeOnEsc, onClose]);
-
-  useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -74,6 +66,9 @@ export const Drawer: React.FC<DrawerProps> = ({
       document.body.style.overflow = prev;
     };
   }, [open]);
+
+  /** See the note in Modal.tsx: the hook owns Escape, so no second listener here. */
+  const panelRef = useFocusTrap<HTMLDivElement>(open, closeOnEsc ? onClose : undefined);
 
   if (!open) return null;
 
@@ -85,6 +80,7 @@ export const Drawer: React.FC<DrawerProps> = ({
         aria-hidden
       />
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         className={cn(

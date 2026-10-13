@@ -10,6 +10,7 @@ import type {
   Dependency,
   EntityType,
   Finding,
+  FindingSeverity,
   Insight,
   Lesson,
   Note,
@@ -279,6 +280,26 @@ function normaliseBlocker(b: Blocker): Blocker {
   return { ...b, resolved, status: b.status ?? (resolved ? 'resolved' : 'open') };
 }
 
+/**
+ * Collapses a legacy uppercase `severity` to the canonical lowercase form.
+ *
+ * `FindingSeverity` used to admit both `'HIGH'` and `'high'`, and records persisted
+ * while that was true still carry the uppercase spelling. Since the type is now
+ * lowercase-only, a straight assignment would fail to compile on data that genuinely
+ * exists — so the value is narrowed here, at the boundary, rather than by widening the
+ * type back open.
+ *
+ * Anything unrecognised becomes `info` rather than being dropped: losing a finding
+ * because its severity string was unfamiliar is worse than showing it at the lowest
+ * tier, and the finding's own text still reaches the user either way.
+ */
+function normaliseFinding(f: Finding): Finding {
+  const raw = String(f.severity ?? '');
+  const lower = raw.toLowerCase() as FindingSeverity;
+  const known: readonly string[] = ['low', 'medium', 'high', 'critical', 'info', 'warning'];
+  return known.includes(lower) ? { ...f, severity: lower } : { ...f, severity: 'info' };
+}
+
 function normaliseSnapshot(s: ContextSnapshot): ContextSnapshot {
   const p = s.payload;
   return {
@@ -319,7 +340,7 @@ const initialStateFromPersisted = (): WorkOSState => {
     captures: p.captures,
     tasks: p.tasks,
     requirements: p.requirements,
-    findings: p.findings,
+    findings: p.findings.map(normaliseFinding),
     screenshots: p.screenshots,
     blockers: p.blockers.map(normaliseBlocker),
     decisions: p.decisions,
@@ -702,7 +723,9 @@ export const storeCreator: StateCreator<WorkOSStore, [], [], WorkOSStore> = (
 
     addFindings: (findings) => {
       if (findings.length === 0) return;
-      set((s) => ({ findings: [...s.findings, ...findings] }));
+      // Normalised on the way in: this is a boundary where an external producer
+      // hands us data, and the type system cannot see inside a JSON response.
+      set((s) => ({ findings: [...s.findings, ...findings.map(normaliseFinding)] }));
     },
 
     getFindingsByProject: (projectId) => filterBy(get().findings, projectId),
@@ -710,10 +733,14 @@ export const storeCreator: StateCreator<WorkOSStore, [], [], WorkOSStore> = (
     runRadarScan: async (projectId) => {
       const requirements = filterBy(get().requirements, projectId);
       const findings = await AIFacade.scanRequirements(requirements, projectId);
-      if (findings.length > 0) {
-        set((s) => ({ findings: [...s.findings, ...findings] }));
+      // The AI provider is the single most likely source of a differently-cased
+      // severity ("High", "HIGH"). Normalising here keeps it from reaching the
+      // filters and badge lookups, which compare against lowercase literals.
+      const clean = findings.map(normaliseFinding);
+      if (clean.length > 0) {
+        set((s) => ({ findings: [...s.findings, ...clean] }));
       }
-      return findings;
+      return clean;
     },
 
     runRadarForProject: (projectId) => get().runRadarScan(projectId),

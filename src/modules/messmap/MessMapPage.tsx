@@ -19,6 +19,7 @@ import {
   CardDescription,
   CardContent,
   Badge,
+  criticalityVariant,
   Button,
   Textarea,
   SkeletonCard,
@@ -391,15 +392,10 @@ const TaskRow: React.FC<{ task: Task; onBadge: () => void }> = ({ task, onBadge 
 );
 
 const RequirementRow: React.FC<{ req: Requirement; onBadge: () => void }> = ({ req, onBadge }) => {
-  const critPill =
-    req.criticality === 'must'
-      ? 'criticality-must'
-      : req.criticality === 'should'
-      ? 'criticality-should'
-      : 'criticality-could';
+  const critPill = criticalityVariant(req.criticality);
   return (
     <BaseRow title={req.title} onClickBadge={onBadge} status={req.aiStatus}>
-      <Badge variant={critPill as any} size="sm">
+      <Badge variant={critPill} size="sm">
         {req.criticality}
       </Badge>
       <Badge aiStatus={req.aiStatus} size="sm">

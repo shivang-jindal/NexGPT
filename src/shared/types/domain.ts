@@ -134,17 +134,26 @@ export type DependencyType = 'blocks' | 'depends-on' | 'related';
  */
 export type DependencyKind = 'blocks' | 'depends-on' | 'related';
 
-export type FindingSeverity =
-  | 'low'
-  | 'medium'
-  | 'high'
-  | 'critical'
-  | 'info'
-  | 'warning'
-  | 'LOW'
-  | 'MEDIUM'
-  | 'HIGH'
-  | 'CRITICAL';
+/**
+ * Canonical, lowercase, single-case.
+ *
+ * This was previously `| 'low' | ... | 'LOW' | 'CRITICAL'` — both cases of every
+ * value, for one field. Nothing in the codebase ever produced an uppercase value
+ * (`demoProjects.ts` is uniformly lowercase), so the uppercase members bought nothing
+ * and cost a great deal:
+ *
+ * - every comparison against a lowercase literal became unsound. `RadarFindingsList`
+ *   filters with `f.severity !== filterSeverity` and groups with `=== sev`, so an
+ *   uppercase record matched no filter and fell out of every group.
+ * - `Badge`'s `severity` lookup missed, because `severityTone['HIGH']` is `undefined`,
+ *   and the badge silently rendered in the default tone instead of its severity.
+ * - `FindingSeverityCounters` needed a `String(severity).toLowerCase()` shim purely to
+ *   survive a type it should never have been handed.
+ *
+ * One spelling, one meaning. Records already in Firestore or localStorage are
+ * normalised on ingest by `normaliseFinding`, so this is not a breaking data change.
+ */
+export type FindingSeverity = 'low' | 'medium' | 'high' | 'critical' | 'info' | 'warning';
 
 export type FindingCategory =
   | 'scope-gap'

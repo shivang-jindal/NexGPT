@@ -42,21 +42,36 @@ export const Chip: React.FC<ChipProps> = ({
   children,
   onClick,
 }) => {
-  const clickable = !!onClick || !!onRemove;
-  return (
-    <span
-      onClick={onClick}
-      className={cn(
-        'chip',
-        variantClass[variant],
-        size === 'sm' && 'h-5 text-[11px] px-2',
-        clickable && 'cursor-pointer',
-        className
-      )}
-    >
+  const tone = cn(
+    'chip',
+    variantClass[variant],
+    size === 'sm' && 'h-5 text-[11px] px-2',
+    className,
+  );
+
+  const body = (
+    <>
       {iconLeft}
       {children && <span>{children}</span>}
-      {onRemove && (
+    </>
+  );
+
+  /*
+   * A clickable chip is a button, and must be a real one.
+   *
+   * This rendered `<span onClick>`, which is invisible to the keyboard: not focusable, no
+   * role, and Enter/Space did nothing. A chip you can only reach with a mouse is not a
+   * control at all.
+   *
+   * The one case that cannot be a `<button>` is `onClick` *and* `onRemove` together —
+   * nesting a button inside a button is invalid HTML and screen readers announce only the
+   * outer one, hiding the remove control. There the container stays a span and only the
+   * remove control is focusable, which is the lesser of the two problems.
+   */
+  if (onRemove && onClick) {
+    return (
+      <span className={cn(tone, 'cursor-pointer')} onClick={onClick}>
+        {body}
         <button
           type="button"
           onClick={(e) => {
@@ -68,7 +83,36 @@ export const Chip: React.FC<ChipProps> = ({
         >
           <X className="h-3 w-3" />
         </button>
-      )}
-    </span>
-  );
+      </span>
+    );
+  }
+
+  if (onRemove) {
+    return (
+      <span className={tone}>
+        {body}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          className="opacity-70 hover:opacity-100 -mr-0.5"
+          aria-label="Remove"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </span>
+    );
+  }
+
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={cn(tone, 'cursor-pointer')}>
+        {body}
+      </button>
+    );
+  }
+
+  return <span className={tone}>{body}</span>;
 };

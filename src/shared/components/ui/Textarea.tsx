@@ -12,14 +12,23 @@ export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextArea
 }
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea(
-  { className, wrapperClassName, label, error, hint, ...props },
+  { className, wrapperClassName, label, error, hint, id, ...props },
   ref,
 ) {
   const hasError = error != null && error !== false;
 
+  /**
+   * See the note in Input.tsx: the label here was equally unassociated, with no
+   * `htmlFor` and no `id` on the control, so clicking it did not focus the textarea.
+   */
+  const generatedId = React.useId();
+  const inputId = id ?? generatedId;
+  const messageId = `${inputId}-message`;
+
   const control = (
     <textarea
       ref={ref}
+      id={inputId}
       className={cn(
         'textarea min-h-[80px] w-full rounded-xl border bg-surface px-3 py-2 text-sm text-ink-900 shadow-soft transition',
         'placeholder:text-ink-600 focus:outline-none focus:ring-2',
@@ -30,6 +39,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(fun
         className,
       )}
       aria-invalid={hasError || undefined}
+      aria-describedby={error || hint ? messageId : undefined}
       {...props}
     />
   );
@@ -39,15 +49,15 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(fun
   return (
     <div className={cn('w-full', wrapperClassName)}>
       {label ? (
-        <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink-500">
+        <label htmlFor={inputId} className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink-500">
           {label}
         </label>
       ) : null}
       {control}
       {error ? (
-        <p className="mt-1.5 text-xs font-medium text-rose-300">{error}</p>
+        <p id={messageId} className="mt-1.5 text-xs font-medium text-rose-300">{error}</p>
       ) : hint ? (
-        <p className="mt-1.5 text-xs text-ink-500">{hint}</p>
+        <p id={messageId} className="mt-1.5 text-xs text-ink-500">{hint}</p>
       ) : null}
     </div>
   );

@@ -418,7 +418,7 @@ function TaskRow({ task }: { task: Task }) {
         <option value="done">Done</option>
       </select>
       <span className="ml-3">
-        <Badge variant={variant[task.status] as any}>{task.status.replace('_', ' ')}</Badge>
+        <Badge variant={variant[task.status]}>{task.status.replace('_', ' ')}</Badge>
       </span>
     </li>
   );

@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { useFocusTrap } from '@/shared/hooks/useFocusTrap';
 import { cn } from '@/lib/utils';
 import { X } from 'lucide-react';
 import { Button } from './Button';
@@ -59,15 +60,6 @@ export const Modal: React.FC<ModalProps> = ({
   const body = renderBody ? renderBody() : children;
 
   useEffect(() => {
-    if (!open || !closeOnEsc) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [open, closeOnEsc, onClose]);
-
-  useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -75,6 +67,15 @@ export const Modal: React.FC<ModalProps> = ({
       document.body.style.overflow = prev;
     };
   }, [open]);
+
+  /**
+   * Focus containment.
+   *
+   * The hook owns the Escape key, so it is given `closeOnEsc ? onClose : undefined`
+   * rather than being layered on top of the separate `window` listener this component
+   * used to register — two listeners meant `onClose` could run twice per keypress.
+   */
+  const panelRef = useFocusTrap<HTMLDivElement>(open, closeOnEsc ? onClose : undefined);
 
   if (!open) return null;
 
@@ -100,6 +101,7 @@ export const Modal: React.FC<ModalProps> = ({
         aria-hidden
       />
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         className={cn(

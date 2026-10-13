@@ -1,14 +1,40 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
 
-type Variant = 'default' | 'brand' | 'success' | 'warning' | 'danger';
+/**
+ * Exported so callers are not cast through `as any`.
+ *
+ * `AIMetaDrawer` was passing 'emerald' / 'amber' / 'rose', which are not members of
+ * this union. `variantClass[variant]` was therefore `undefined`, `cn()` dropped it, and
+ * the fill rendered with no background at all - an invisible progress bar in the 65-84%
+ * band. The `as any` is what let that compile.
+ */
+export type ProgressVariant =
+  | 'default'
+  | 'brand'
+  | 'success'
+  | 'warning'
+  | 'danger'
+  // The names callers actually reach for, kept rather than forcing a rename.
+  | 'emerald'
+  | 'amber'
+  | 'rose';
 
-const variantClass: Record<Variant, string> = {
-  default: 'bg-ink-200 bg-ink-700',
+type Variant = ProgressVariant;
+
+const variantClass: Record<ProgressVariant, string> = {
+  // Two background classes on one value is a conflict, not a fallback: Tailwind emits
+  // both and the later one in the stylesheet wins, so the author had no idea which
+  // colour actually rendered.
+  default: 'bg-ink-700',
   brand: 'bg-brand-500',
-  success: 'bg-white/[0.10]',
-  warning: 'bg-white/[0.10]',
+  success: 'bg-emerald-500',
+  warning: 'bg-amber-500',
   danger: 'bg-rose-500',
+  // Aliases for the three above, so both spellings produce the same colour.
+  emerald: 'bg-emerald-500',
+  amber: 'bg-amber-500',
+  rose: 'bg-rose-500',
 };
 
 export interface ProgressProps extends React.HTMLAttributes<HTMLDivElement> {
