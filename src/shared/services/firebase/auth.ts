@@ -163,10 +163,19 @@ export async function firebaseIdToken(): Promise<string | null> {
   const user = await currentUser();
   if (!user) return null;
   try {
-    // Force a refresh when the cached copy is stale, so a long-lived session does
-    // not start presenting an expired token and getting 401s.
-    return await user.getIdToken();
-  } catch {
+    // No argument: getIdToken() returns the cached copy and only auto-refreshes on
+    // expiry. The previous comment claimed it forced a refresh; it did not.
+    //
+    // A cached token can be stale within an hour - the sidecar rejects anything older -
+    // so a long-lived session would start failing uploads. Forcing the refresh makes
+    // the intent real at the cost of a network round trip, which is the right trade
+    // here because the alternative is a confusing 401 from the upload route.
+    return await user.getIdToken(true);
+  } catch (err) {
+    // A failed refresh is NOT the same as being signed out, but this function's
+    // contract is a token or null, and every caller treats null as "no credential".
+    // Surfacing the reason here keeps it diagnosable rather than silent.
+    console.error('[nexgpt] could not obtain an ID token:', describe(err));
     return null;
   }
 }

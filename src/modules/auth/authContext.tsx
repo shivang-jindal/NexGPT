@@ -116,6 +116,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      // `started` guards against subscribing twice within one run. It is reset by the
+      // effect's cleanup, NOT kept forever.
+      //
+      // It used to be a one-way latch: `retryConfiguration()` bumps `probe`, the
+      // effect re-ran, hit `if (started.current) return`, and never re-subscribed.
+      // From that point the app had no auth listener at all - sign-in would complete,
+      // `signIn()` would set the status optimistically, and then nothing would ever
+      // report a subsequent sign-in or sign-out. Retry made the app permanently deaf.
       if (started.current) return;
       started.current = true;
       cleanupRef.current = () => undefined;
@@ -124,8 +132,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setStorageScope(null);
       setStatus('signed-out');
 
-      // Async now: the SDK chunk is fetched on demand, so the unsubscribe
-      // function is a promise. Held in the ref and awaited by cleanup.
+      let cancelled = false;
+
+      // Async: the SDK chunk is fetched on demand, so the unsubscribe function is a
+      // promise.
       void onAuthChange((next) => {
         // Set BEFORE anything reads or writes, so no record can land under the
         // previous account's key.
@@ -136,16 +146,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // otherwise.
         setSyncPending(Boolean(next));
         setError(null);
-      }).then((off) => {
-        // Only store it if the effect has not already been cleaned up, which
-        // happens if the component unmounts while the chunk is in flight.
-        if (cleanupRef.current !== null) cleanupRef.current = off;
-      });
+      })
+        .then((off) => {
+          // If the effect was cleaned up while the chunk was in flight, unsubscribe
+          // immediately. Dropping the handle on the floor leaked the Firebase listener
+          // for the life of the process.
+          if (cancelled) {
+            off();
+            return;
+          }
+          cleanupRef.current = off;
+        })
+        .catch((err: unknown) => {
+          // Previously unhandled. A failed chunk fetch rejected this promise with
+          // nothing listening, so the app sat at "signed out" forever with no message.
+          if (cancelled) return;
+          started.current = false;
+          setError(
+            err instanceof Error
+              ? `Could not start authentication: ${err.message}`
+              : 'Could not start authentication.',
+          );
+          setStatus('signed-out');
+        });
+
+      return () => {
+        cancelled = true;
+      };
     });
 
     return () => {
       cleanupRef.current?.();
       cleanupRef.current = null;
+      // Release the latch so a retry - or any re-run - can subscribe again.
+      started.current = false;
     };
   }, [probe]);
 

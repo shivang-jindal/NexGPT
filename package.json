@@ -43,6 +43,7 @@
     "test:autoreply": "node scripts/test-auto-reply.mjs",
     "test:desktop": "node scripts/test-dev-desktop.mjs",
     "test:sidecar": "node scripts/test-sidecar-hardening.mjs",
+    "test:auth": "node scripts/test-auth-wiring.mjs",
     "test:electron": "node scripts/test-electron-security.mjs",
     "test:scope": "node scripts/test-storage-scope.mjs",
     "test:guard": "node scripts/test-file-guard.mjs",
