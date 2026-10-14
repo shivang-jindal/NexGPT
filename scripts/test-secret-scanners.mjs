@@ -144,5 +144,53 @@ console.log('\n=== legitimate public names are still allowed ===');
   }
 }
 
+console.log('\n=== every build script still runs both gates ===');
+
+{
+  /*
+   * `build:fast` used to be `tsc -b && vite build` - no `guard-env`, no
+   * `scan-dist-secrets`. It matched nothing else in the repo, so nothing failed when it
+   * was wrong; it was simply a way to ship a bundle without either check.
+   *
+   * "Fast" should mean skipping the slow type check. The gates are regex passes over a
+   * directory and a bundle: they cost milliseconds, and they are the only thing standing
+   * between a pasted provider key and a published artefact.
+   */
+  const pkg = JSON.parse(read('package.json'));
+  const scripts = pkg.scripts || {};
+
+  for (const name of ['build', 'build:fast']) {
+    const cmd = scripts[name];
+    ok(`${name} exists`, typeof cmd === 'string');
+    if (typeof cmd !== 'string') continue;
+    ok(
+      `${name} runs the env guard`,
+      /guard-env\.mjs/.test(cmd),
+      'a VITE_ variable carrying a real key would reach the bundle',
+    );
+    ok(
+      `${name} runs the dist scan`,
+      /scan-dist-secrets\.mjs/.test(cmd),
+      'nothing would catch a key that ends up in the emitted bundle',
+    );
+  }
+
+  ok('build:fast omits only the type check', !/tsc\b/.test(scripts['build:fast'] || ''));
+  ok('build includes the type check', /tsc\b/.test(scripts['build'] || ''));
+
+  // `dist` packages the app, so it must route through the gated build rather than
+  // reaching for a bare build of its own.
+  ok(
+    'dist packages via the gated build',
+    /npm run build\b/.test(scripts['dist'] || ''),
+    'dist must not bypass build',
+  );
+  ok(
+    'dist does not call build:fast',
+    !/build:fast/.test(scripts['dist'] || ''),
+    'the fast path skips tsc; a shipped installer should be fully checked',
+  );
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -23,7 +23,7 @@ import {
 import type { Requirement, Finding, Severity, FindingType } from '../../shared/types';
 import { FindingSeverityCounters } from './FindingSeverityCounters';
 import { RadarFindingsList } from './RadarFindingsList';
-import { AIMetaDrawer } from '../messmap/AIMetaDrawer';
+import { AIMetaDrawer, type AIMetaEntity } from '../messmap/AIMetaDrawer';
 import type { EntityType } from '../../shared/types';
 
 interface RequirementsListPageContentProps {
@@ -69,7 +69,7 @@ export const RequirementsListPageContent: React.FC<RequirementsListPageContentPr
   const [scanning, setScanning] = React.useState(false);
   const [drawer, setDrawer] = React.useState<{
     open: boolean;
-    entity: any;
+    entity: AIMetaEntity | null;
     type: EntityType;
   }>({ open: false, entity: null, type: 'Finding' });
 

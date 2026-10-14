@@ -39,7 +39,7 @@ import type {
 } from '../../shared/types';
 import { useImageFiles } from './hooks/useImageFiles';
 import { CaptureInputDropzone } from './CaptureInputDropzone';
-import { AIMetaDrawer } from './AIMetaDrawer';
+import { AIMetaDrawer, type AIMetaEntity } from './AIMetaDrawer';
 import { CaptureList } from './CaptureList';
 
 export const MessMapPage: React.FC = () => {
@@ -61,7 +61,7 @@ export const MessMapPage: React.FC = () => {
   const [isNewProject, setIsNewProject] = React.useState(false);
   const [drawer, setDrawer] = React.useState<{
     open: boolean;
-    entity: any;
+    entity: AIMetaEntity | null;
     type: EntityType;
   }>({ open: false, entity: null, type: 'Task' });
 
@@ -102,7 +102,7 @@ export const MessMapPage: React.FC = () => {
     }
   };
 
-  const openAIMeta = (entity: any, type: EntityType) => {
+  const openAIMeta = (entity: AIMetaEntity, type: EntityType) => {
     setDrawer({ open: true, entity, type });
   };
 

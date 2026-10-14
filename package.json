@@ -18,7 +18,7 @@
     "desktop:dev": "node scripts/dev-desktop.cjs",
     "dist": "npm run icon && npm run build && electron-builder --win --publish never && npm run verify:package",
     "dist:dir": "npm run icon && npm run build && electron-builder --win --dir --publish never && npm run verify:package",
-    "build:fast": "tsc -b && vite build",
+    "build:fast": "node scripts/guard-env.mjs production && vite build && node scripts/scan-dist-secrets.mjs",
     "guard:env": "node scripts/guard-env.mjs",
     "scan:dist": "node scripts/scan-dist-secrets.mjs",
     "verify:package": "node scripts/verify-package.mjs",
@@ -51,7 +51,8 @@
     "test:scope": "node scripts/test-storage-scope.mjs",
     "test:guard": "node scripts/test-file-guard.mjs",
     "test:auth:enforced": "node scripts/test-upload-auth-enforced.mjs",
-    "build:desktop": "npm run icon && npm run build"
+    "build:desktop": "npm run icon && npm run build",
+    "build:full": "npm run build"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",

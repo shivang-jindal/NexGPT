@@ -12,17 +12,27 @@ import {
 } from '../../shared';
 import type { AIStatus, EntityType } from '../../shared/types';
 
+/**
+ * The shape this drawer needs from whatever entity it is describing.
+ *
+ * Exported because three call sites hold a drawer in local state, and each of them had
+ * declared `entity: any` — discarding the exact check this interface performs. The
+ * drawer reads six fields and no more; anything with an `id` and optional AI metadata
+ * satisfies it structurally, which is precisely why the three page types below all fit.
+ */
+export interface AIMetaEntity {
+  id: string;
+  title?: string;
+  description?: string;
+  aiSource?: string;
+  aiConfidence?: number;
+  aiStatus?: AIStatus;
+}
+
 interface AIMetaDrawerProps {
   open: boolean;
   onClose: () => void;
-  entity: {
-    id: string;
-    title?: string;
-    description?: string;
-    aiSource?: string;
-    aiConfidence?: number;
-    aiStatus?: AIStatus;
-  } | null;
+  entity: AIMetaEntity | null;
   entityType: EntityType;
 }
 
