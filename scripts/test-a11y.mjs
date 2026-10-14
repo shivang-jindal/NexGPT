@@ -47,7 +47,60 @@ function ok(name, cond, detail) {
 const read = (p) => readFileSync(path.join(process.cwd(), p), 'utf8');
 
 /**
- * Strips comments before scanning for markup.
+ * Strips comments, respecting string literals.
+ *
+ * A plain regex is unsafe here. `src/shared/components/ui/Badge.tsx` contains class names
+ * with `https://` -free but slash-bearing strings, and anything of the form `/*` inside a
+ * string literal is indistinguishable from a block comment to a regex: the match opens in
+ * the string and deletes real code until the next terminator elsewhere in the file.
+ *
+ * This walks the source and tracks quote state instead. A regex cannot tell a comment from
+ * a string without knowing the grammar.
+ */
+function stripComments(s) {
+  let out = '';
+  let i = 0;
+  const n = s.length;
+  while (i < n) {
+    const c = s[i];
+    const d = s[i + 1];
+    if (c === '/' && d === '/') {
+      while (i < n && s[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && d === '*') {
+      i += 2;
+      while (i < n && !(s[i] === '*' && s[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      const quote = c;
+      out += c;
+      i++;
+      while (i < n) {
+        if (s[i] === '\\') {
+          out += s.slice(i, i + 2);
+          i += 2;
+          continue;
+        }
+        out += s[i];
+        if (s[i] === quote) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+/**
+ * Source with comments removed, for scanning markup.
  *
  * Without this, the two checks below matched their own explanatory comments — this file
  * documents the `<Badge onClick>` bug it is looking for, in a comment, inside the very
@@ -55,9 +108,7 @@ const read = (p) => readFileSync(path.join(process.cwd(), p), 'utf8');
  * worse than no test, because the obvious "fix" is to delete the explanation.
  */
 function code(p) {
-  return read(p)
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/^\s*\/\/.*$/gm, ' ');
+  return stripComments(read(p));
 }
 
 /* ========================================================================== */

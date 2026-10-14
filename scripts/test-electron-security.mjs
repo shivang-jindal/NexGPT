@@ -140,5 +140,116 @@ console.log('\n=== every IPC handler validates the sender ===');
   ok('assertTrustedSender also rejects sub-frames', /senderFrame !== wc\.mainFrame/.test(src));
 }
 
+/* -------------------------------------------------------------------------- */
+/* The auth origin must be derived, not pasted in twice.                       */
+/* -------------------------------------------------------------------------- */
+
+console.log('\n=== the Firebase auth origin is derived from config ===');
+
+{
+  // The auth origin used to be a literal in the popup allowlist *and* the same literal
+  // again in the CSP `frame-src` and `form-action`. Point the app at a different
+  // Firebase project and one of the two would be left behind: the iframe the popup
+  // depends on is blocked by CSP, sign-in fails, and nothing in the console names a
+  // cause. The list also carried a literal `https://projectId.firebaseapp.com` left over
+  // from a template, which never matched and read as though the domain were configurable.
+  /**
+ * Strips comments, respecting string literals.
+ *
+ * The obvious `src.replace(/\/\*[\s\S]*?\*\//g, ' ')` is unsafe here, and silently so.
+ * The CSP contains `https://*.firebaseio.com`, and the slash-star inside that URL is
+ * indistinguishable from a block comment to a regex: the match opens inside a string
+ * literal and runs to the next comment terminator somewhere far below, deleting real code
+ * in between. In this file that ate the `form-action` directive and made a passing
+ * assertion fail.
+ *
+ * A regex cannot tell a comment from a string without knowing the grammar. This walks the
+ * source and tracks quote state instead.
+ */
+function stripComments(s) {
+  let out = '';
+  let i = 0;
+  const n = s.length;
+  while (i < n) {
+    const c = s[i];
+    const d = s[i + 1];
+    if (c === '/' && d === '/') {
+      while (i < n && s[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && d === '*') {
+      i += 2;
+      while (i < n && !(s[i] === '*' && s[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      const quote = c;
+      out += c;
+      i++;
+      while (i < n) {
+        if (s[i] === '\\') {
+          out += s.slice(i, i + 2);
+          i += 2;
+          continue;
+        }
+        out += s[i];
+        if (s[i] === quote) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+// `src` is the main process source, already read at the top of this file. Comments are
+  // stripped before scanning: the note explaining that the placeholder was removed quotes
+  // the placeholder verbatim, so a naive scan matches the explanation of its own fix.
+  const code = stripComments(src);
+
+  ok(
+    'the allowlist reads the auth domain from the environment',
+    /VITE_FIREBASE_AUTH_DOMAIN/.test(code),
+  );
+  ok(
+    'the literal placeholder is gone',
+    !/projectId\.firebaseapp\.com/.test(code),
+    'a template placeholder in an allowlist is dead weight that implies configurability',
+  );
+  ok(
+    'the CSP derives frame-src from the same allowlist',
+    /frame-src 'self' \$\{cspAuth\}/.test(code),
+    'two pasted copies of the auth origin can drift and silently break sign-in',
+  );
+  ok('the CSP derives form-action from it too', /form-action 'self' \$\{cspAuth\}/.test(code));
+  ok(
+    'the derived origin is validated before use',
+    /authDomain && \/\^/.test(code),
+    'an unvalidated value here would let a crafted env widen the popup allowlist',
+  );
+  ok('Google accounts is still allowlisted', /https:\/\/accounts\.google\.com/.test(code));
+
+  // And the self-proof: a value that is not a bare hostname must be rejected.
+  const bare = /^[\w.-]+\.[a-z]{2,}$/i;
+  ok('a bare hostname is accepted', bare.test('nexworkgpt.firebaseapp.com'));
+  ok('a full URL is rejected', !bare.test('https://nexworkgpt.firebaseapp.com'));
+  ok('a javascript: payload is rejected', !bare.test('javascript:alert(1)'));
+  ok('an empty value is rejected', !bare.test(''));
+
+  // And the stripper itself must not delete real code. This is the exact case that
+  // silently broke the form-action assertion above.
+  const probe = 'const s = "https://*.firebaseio.com";\n/* real comment */\nconst after = 1;';
+  const stripped = stripComments(probe);
+  ok('the stripper keeps a string containing /*', stripped.includes('https://*.firebaseio.com'));
+  ok('the stripper removes a real block comment', !stripped.includes('real comment'));
+  ok('the stripper keeps code after it', stripped.includes('const after = 1;'));
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

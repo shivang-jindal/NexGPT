@@ -232,12 +232,36 @@ async function createWindow() {
    * app, so authentication silently failed. Matching on the parsed origin
    * rather than a substring means a lookalike URL cannot be used to smuggle
    * an arbitrary site into an in-app window.
+   *
+   * The Firebase auth domain is read from the environment rather than pasted in.
+   * It used to be hardcoded here *and* again in the CSP below, which is two places to
+   * update when the Firebase project changes — and when only one was updated the app
+   * failed sign-in with no error anyone could act on. The list also contained a literal
+   * `https://projectId.firebaseapp.com` placeholder left from a template, which never
+   * matched anything and read as though the domain were configurable.
+   *
+   * `.env.local` is loaded here if present. Nothing secret is read: this is the public
+   * web config, and `VITE_` values are compiled into the browser bundle regardless.
    */
-  const AUTH_ORIGINS = new Set([
-    'https://accounts.google.com',
-    'https://nexworkgpt.firebaseapp.com',
-    'https://projectId.firebaseapp.com',
-  ]);
+  try {
+    if (typeof process.loadEnvFile === 'function' && fs.existsSync(path.join(__dirname, '..', '.env.local'))) {
+      process.loadEnvFile(path.join(__dirname, '..', '.env.local'));
+    }
+  } catch {
+    // A missing or unreadable env file leaves the defaults below in place.
+  }
+
+  const authDomain = process.env.VITE_FIREBASE_AUTH_DOMAIN;
+  const AUTH_ORIGINS = new Set(
+    [
+      'https://accounts.google.com',
+      // Only ever an https origin — an authDomain that is already a URL, or is empty,
+      // must not widen this into something attacker-supplied.
+      authDomain && /^[\w.-]+\.[a-z]{2,}$/i.test(authDomain) ? `https://${authDomain}` : null,
+      // Fallback for a packaged build with no env file beside it.
+      'https://nexworkgpt.firebaseapp.com',
+    ].filter(Boolean),
+  );
 
   function isAuthOrigin(url) {
     try {
@@ -331,6 +355,11 @@ async function createWindow() {
 
     // CSP as a response header: constrains the packaged window only, leaving
     // `npm run dev` completely unaffected.
+    //
+    // The Firebase auth origin comes from AUTH_ORIGINS, so the CSP and the popup
+    // allowlist cannot drift apart. They were the same literal pasted into both, which is
+    // how a project change could break sign-in with nothing pointing at the cause.
+    const cspAuth = [...AUTH_ORIGINS].join(' ');
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       if (!details.url.startsWith(BACKEND_URL)) {
         callback({});
@@ -339,7 +368,22 @@ async function createWindow() {
       callback({
         responseHeaders: {
           ...details.responseHeaders,
-          'Content-Security-Policy': ["script-src 'self' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' https://nexworkgpt.firebaseapp.com https://accounts.google.com; connect-src 'self' http://127.0.0.1:3199 https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com https://openrouter.ai https://api.spacebunny.ai https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://oauth2.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com https://firestore.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://nexworkgpt-default-rtdb.asia-southeast1.firebasedatabase.app; object-src 'none'; base-uri 'none'; form-action 'self' https://accounts.google.com https://nexworkgpt.firebaseapp.com; frame-ancestors 'none'"],
+          'Content-Security-Policy': [
+            "script-src 'self' https://apis.google.com https://www.gstatic.com; " +
+            "style-src 'self' 'unsafe-inline'; " +
+            "font-src 'self' data:; " +
+            "img-src 'self' data: blob:; " +
+            "media-src 'self' blob:; " +
+            // The auth iframe is what signInWithPopup loads first; without it here the
+            // popup never appears and sign-in fails with no console error.
+            `frame-src 'self' ${cspAuth}; ` +
+            "connect-src 'self' http://127.0.0.1:3199 https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com https://openrouter.ai https://api.spacebunny.ai https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://oauth2.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com https://firestore.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://nexworkgpt-default-rtdb.asia-southeast1.firebasedatabase.app; " +
+            "object-src 'none'; " +
+            "base-uri 'none'; " +
+            // form-action governs the redirect fallback's POST back to the auth domain.
+            `form-action 'self' ${cspAuth}; ` +
+            "frame-ancestors 'none'",
+          ],
         },
       });
     });
