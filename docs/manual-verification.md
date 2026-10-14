@@ -10,7 +10,13 @@ Each item states the exact observation that decides it — not "check that it wo
 
 ## 1. Google sign-in — enabled, but the click-through is unverified
 
-**Status: the provider is confirmed enabled. The remaining step needs a human.**
+**Status: needs a human.**
+Check (manual): `npm run check:auth` — confirms the provider is enabled. It is manual
+rather than CI coverage because it reaches Google over the network, and a suite that
+depends on a third party being reachable is a suite that goes red for reasons that have
+nothing to do with this code.
+What is not automated is completing the sign-in: an automated browser has no Google
+session, so the handshake can be observed up to the consent screen and no further.
 
 Verified from the API rather than by reading a response and guessing at it. Asking Identity
 Toolkit to build an auth URI for the Google provider:
@@ -82,8 +88,9 @@ Then confirm the packaged path, which uses a different origin (`127.0.0.1:3199` 
 
 ## 2. The two project tabs render
 
-**Status: automated.** `npm run test:render` mounts `ProjectBlockersTab` and
-`ProjectTimelineTab` with real records in the real store and asserts the rendered HTML.
+**Status: automated.**
+Check: `npm run test:render` — mounts `ProjectBlockersTab` and `ProjectTimelineTab`
+with real records in the real store and asserts the rendered HTML.
 
 It covers mounting, the `:project` route param, store selection, per-project scoping, urgency
 ordering, the empty state, and an absent `:project`. It deliberately does **not** claim to
@@ -97,7 +104,7 @@ Raise a blocker, resolve it, then show resolved. Filter the timeline.
 
 ## 3. Firestore sync, end to end
 
-**Status: not verified. Needs two machines or two browsers.**
+**Status: needs a human.** Needs two machines or two browsers.
 
 The rules are checked against the code by `npm run test:rules-vs-code`, and the sync policy
 has its own suite. Neither proves that a record written on one machine appears on another.
@@ -123,7 +130,7 @@ Step 7 is the one that must pass. If any record leaks across accounts, that is a
 
 ## 4. WhatsApp message delivery
 
-**Status: not verified. Needs a real WhatsApp account and a real recipient number.**
+**Status: needs a human.** Needs a real WhatsApp account and a real recipient number.
 
 `sidecar/testSidecar.mjs` covers the rule engine, the cooldown, media opt-in and first-match
 wins — the logic. None of that proves a message reaches a phone.
@@ -144,7 +151,7 @@ is pruned: restarting the sidecar clears it.
 
 ## 5. The Windows installer is blocked by Application Control
 
-**Status: environment, not code.**
+**Status: environment.** Blocked by machine policy, not by code.
 
 The `.exe` is rejected by an Application Control / WDAC policy on this machine. Signing may
 or may not help: if the policy is publisher-allow-listed, it checks the **certificate
