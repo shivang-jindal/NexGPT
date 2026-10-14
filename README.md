@@ -117,3 +117,23 @@ in the sidecar.
 
 Node 20+ and Windows for the desktop build. The WhatsApp bridge resolves a local
 Chromium (Chrome, Edge or Brave) at runtime rather than bundling a second browser.
+
+## Before it works
+
+Sign-in gates every feature, and the Firebase project must have a provider enabled:
+
+1. Firebase console → **Authentication** → **Sign-in method** → **Google** → set a support
+   email → **Enable**.
+2. Add `localhost` and `127.0.0.1` under **Authorised domains**.
+
+A project with no provider enabled returns a config with no `signInMethods`, and sign-in
+fails with nothing pointing at the cause.
+
+## Manual verification
+
+Four things cannot be automated and have not been verified: the Google sign-in
+click-through, live Firestore sync between two sessions, WhatsApp delivery to a real phone,
+and installing the `.exe` on a machine with an Application Control policy.
+
+**[docs/manual-verification.md](docs/manual-verification.md)** has the exact steps and the
+exact observation that decides each one.
