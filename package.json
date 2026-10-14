@@ -53,7 +53,8 @@
     "test:auth:enforced": "node scripts/test-upload-auth-enforced.mjs",
     "build:desktop": "npm run icon && npm run build",
     "build:full": "npm run build",
-    "test:render": "node scripts/test-tab-render.mjs"
+    "test:render": "node scripts/test-tab-render.mjs",
+    "check:auth": "node scripts/check-auth-provider.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",

@@ -120,14 +120,22 @@ Chromium (Chrome, Edge or Brave) at runtime rather than bundling a second browse
 
 ## Before it works
 
-Sign-in gates every feature, and the Firebase project must have a provider enabled:
+Sign-in gates every feature. The Google provider must be enabled on the Firebase project,
+with `localhost` and `127.0.0.1` under **Authorised domains** — both are already configured
+for `nexworkgpt`.
 
-1. Firebase console → **Authentication** → **Sign-in method** → **Google** → set a support
-   email → **Enable**.
-2. Add `localhost` and `127.0.0.1` under **Authorised domains**.
+To confirm the provider is on without opening the console, ask Identity Toolkit to build an
+auth URI for it and look at the response:
 
-A project with no provider enabled returns a config with no `signInMethods`, and sign-in
-fails with nothing pointing at the cause.
+    POST https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=…
+      { "providerId": "google.com", "continueUri": "http://localhost:5173/__/auth/handler" }
+
+HTTP 200 with a `google.com` `authUri` means enabled. HTTP 400 with
+`OPERATION_NOT_ALLOWED: The identity provider configuration is not found` means it is not.
+
+Do **not** use `getProjectConfig` for this — it does not return `signInMethods` or
+`oauthIdpConfigs` to a web API key, so a correctly configured project returns a response
+that looks empty.
 
 ## Manual verification
 

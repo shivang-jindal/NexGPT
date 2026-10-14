@@ -8,54 +8,77 @@ Each item states the exact observation that decides it — not "check that it wo
 
 ---
 
-## 1. Enable the Google sign-in provider
+## 1. Google sign-in — enabled, but the click-through is unverified
 
-**Status: not done. The app cannot sign in until this is.**
+**Status: the provider is confirmed enabled. The remaining step needs a human.**
 
-This was found by running the app, not by reading it. Clicking "Continue with Google" opens
-the Firebase auth popup and reaches Google's sign-in page correctly — the iframe loads, the
-window opens, the CSP and the Electron allowlist both permit it. Google then shows a blank
-identifier page because the automated browser has no Google session, which is expected.
+Verified from the API rather than by reading a response and guessing at it. Asking Identity
+Toolkit to build an auth URI for the Google provider:
 
-The finding is in what Firebase reports about the project:
+    POST identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=…
+      { "providerId": "google.com", "continueUri": "http://localhost:5173/__/auth/handler" }
 
-    GET https://www.googleapis.com/identitytoolkit/v3/relyingparty/getProjectConfig
-    -> 200
+    HTTP 200
+    { "authUri": "https://accounts.google.com/o/oauth2/auth?…
+                 client_id=68849034474-qkqd8k24urbngt1c0cbuu64p2u9mgkko.apps.googleusercontent.com
+                 &redirect_uri=http://localhost:5173/__/auth/handler&scope=openid+…/userinfo.email" }
 
-    {
-      "projectId": "68849034474",
-      "authorizedDomains": [
-        "localhost",
-        "nexworkgpt.firebaseapp.com",
-        "nexworkgpt.web.app",
-        "127.0.0.1"
-      ]
-    }
+Two controls make that meaningful — a disabled provider fails, so the success is not just an
+endpoint that returns 200 for anything:
 
-That is the **whole** response. `signInMethods`, `idpConfigs` and `oauthIdpConfigs` are all
-absent, which is what a project with **no sign-in provider enabled at all** returns. With a
-provider enabled, `oauthIdpConfigs` contains entries such as `["google.com"]`.
+    providerId=phone   (not configured) → HTTP 400  OPERATION_NOT_ALLOWED: identity provider
+                                                     configuration is not found
+    providerId=bogus   (invalid id)     → HTTP 400  same
 
-The authorised domains are already correct — `localhost` and `127.0.0.1` are both there, so
-nothing else needs adding for local use.
+So the provider is on, the OAuth client exists, and `localhost` is an authorised redirect
+target.
 
-**Do this:**
+### A wrong method, recorded so it is not repeated
 
-1. Open the Firebase console → **Authentication** → **Sign-in method**.
-2. Click **Google**.
-3. Choose a **support email address** — this is the one required field and the most common
-   reason the enable button stays disabled.
-4. Toggle **Enable**, then **Save**.
+The first attempt concluded the provider was **disabled**, from this response:
 
-**Done when:** the `getProjectConfig` response above includes `"oauthIdpConfigs": ["google.com"]`,
-and signing in returns to the app without an error.
+    GET identitytoolkit/v3/relyingparty/getProjectConfig?key=…
+    HTTP 200
+    { "projectId": "68849034474",
+      "authorizedDomains": ["localhost","nexworkgpt.firebaseapp.com",
+                            "nexworkgpt.web.app","127.0.0.1"] }
 
-**If sign-in fails afterwards**, the error is surfaced rather than silent — the app maps
-`auth/popup-blocked`, `auth/popup-closed-by-user` and `auth/operation-not-allowed` to specific
-messages. `operation-not-allowed` means the provider is still not enabled; it is not a code
-problem.
+No `signInMethods`, no `oauthIdpConfigs`, no `idpConfigs` — which reads exactly like a
+project with nothing enabled. It is not. **That endpoint does not return provider lists to a
+web API key**, so its silence carries no information at all. Absence of a field here is not
+evidence of absence of a provider, and a screenshot of the console was right all along.
 
----
+The lesson worth keeping: before concluding "X is disabled" from a response, find a request
+whose *outcome* differs when X is enabled, and run a control you know is off. Comparing
+against nothing proves nothing.
+
+### What actually remains
+
+Everything on this side of the handshake is verified working, observed live in a browser:
+
+- the Firebase auth iframe loads (`frame-src` permits the auth domain)
+- the popup opens in-app (`setWindowOpenHandler` permits it)
+- no console errors, and `getProjectConfig` returns 200
+
+The flow then reaches `accounts.google.com/v3/signin/identifier` — Google's "enter your
+email" page — because an automated browser has no Google session. That is a limit of the
+testing environment, not a fault in the app.
+
+**To finish it:** sign in by hand.
+
+1. `npm run desktop:dev`
+2. Click **Continue with Google**, sign in with a real account.
+3. Confirm you land back in the app signed in.
+
+Then confirm the packaged path, which uses a different origin (`127.0.0.1:3199` rather than
+`localhost:5173` — both are already authorised):
+
+4. `npm run dist`, install, and repeat.
+
+**Done when:** a signed-in session shows your account and the app is usable.
+**If it fails**, the app surfaces the specific code rather than failing silently —
+`auth/operation-not-allowed` (provider off), `auth/popup-blocked`, or
+`auth/redirect-domain-not-authorized` (a domain missing from the console).
 
 ## 2. The two project tabs render
 
