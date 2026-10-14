@@ -47,12 +47,17 @@ const severityVariant: Record<BlockerSeverity, 'severity-low' | 'severity-medium
   };
 
 /**
- * Open first, resolved last.
+ * Open first, resolved last, then most severe, then newest.
  *
  * A blocker you are stuck on is the reason you opened this tab, so it must not be buried
  * under resolved history.
+ *
+ * Exported so it can be tested directly. The default view filters resolved blockers out
+ * *before* sorting, so the `a.resolved !== b.resolved` branch below never executes in a
+ * normal render — asserting the ordering through the rendered HTML alone would never
+ * exercise it, and would pass even if this line were inverted.
  */
-function byUrgency(a: Blocker, b: Blocker): number {
+export function byUrgency(a: Blocker, b: Blocker): number {
   if (a.resolved !== b.resolved) return a.resolved ? 1 : -1;
   const rank: Record<BlockerSeverity, number> = { critical: 0, high: 1, medium: 2, low: 3 };
   const bySeverity = rank[a.severity] - rank[b.severity];
