@@ -8,7 +8,7 @@
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/guard-env.mjs production && tsc -b && vite build && node scripts/scan-dist-secrets.mjs",
+    "build": "node scripts/guard-env.mjs production && tsc --noEmit && vite build && node scripts/scan-dist-secrets.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b --force",
     "sidecar": "node sidecar/server.cjs",

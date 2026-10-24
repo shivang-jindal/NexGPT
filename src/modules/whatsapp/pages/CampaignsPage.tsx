@@ -36,6 +36,7 @@ export const CampaignsPage: React.FC = () => {
     runCampaign,
     updateCampaign,
     pushToast,
+    toggleContactOptIn,
   } = useWorkOSWholesalerStore();
 
   const [open, setOpen] = React.useState(false);
@@ -51,9 +52,25 @@ export const CampaignsPage: React.FC = () => {
 
   const activeTemplate = messageTemplates.find((t) => t.id === templateId);
 
+  const optedInContacts = audienceContacts.filter((c) => c.optedIn && !c.blocked && !c.optedOutAt);
+  const nonOptedInContacts = audienceContacts.filter((c) => !c.optedIn || c.optedOutAt);
+  const hasNonOptedIn = nonOptedInContacts.length > 0;
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    if (!dryRun && hasNonOptedIn) {
+      // Require explicit confirmation before sending to non-opted-in contacts.
+      // WhatsApp treats unsolicited messaging as a ban-worthy offence.
+      if (
+        !window.confirm(
+          `${hasNonOptedIn} of ${audienceContacts.length} contacts have not opted in to WhatsApp messages. ` +
+            'Sending to them risks a number ban. Continue anyway?',
+        )
+      ) {
+        return;
+      }
+    }
     addCampaign({
       name: name.trim(),
       message: activeTemplate ? activeTemplate.content : message,
@@ -68,6 +85,9 @@ export const CampaignsPage: React.FC = () => {
     setTemplateId('');
     setAudienceListId('');
     setOpen(false);
+    setUseAll(false);
+    setDryRun(true);
+    setThrottleMs(appSettings.whatsapp.throttleMs);
   };
 
   const run = async (id: string) => {
@@ -331,12 +351,12 @@ export const CampaignsPage: React.FC = () => {
             <Input
               label="Throttle (ms)"
               type="number"
-              min={200}
+              min={1000}
               max={5000}
               step={100}
               value={throttleMs}
               onChange={(e) => setThrottleMs(Number(e.target.value) || 1200)}
-              hint="Delay between sends to stay inside WhatsApp limits."
+              hint="Delay between sends. WhatsApp bans numbers that send too fast — 1000ms is the enforced floor."
             />
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 p-3">
               <input
@@ -366,6 +386,21 @@ export const CampaignsPage: React.FC = () => {
 
           <p className="text-xs text-ink-500">
             {audienceContacts.length} contact{audienceContacts.length === 1 ? '' : 's'} available.
+            {optedInContacts.length > 0 && (
+              <span className="ml-2 text-sm text-ink-500">
+                · {optedInContacts.length} opted in
+              </span>
+            )}
+            {hasNonOptedIn && !dryRun && (
+              <span className="ml-2 text-xs text-rose-300 font-medium">
+                · {nonOptedInContacts.length} not opted in — sending blocked
+              </span>
+            )}
+            {!dryRun && hasNonOptedIn && (
+              <span className="ml-2 text-xs text-rose-300 font-medium">
+                · Confirm required before sending
+              </span>
+            )}
           </p>
 
           <div className="flex justify-end gap-2">

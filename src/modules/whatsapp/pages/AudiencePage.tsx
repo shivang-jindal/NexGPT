@@ -2,8 +2,7 @@ import * as React from 'react';
 import { Users, UserPlus, Trash2, Pencil, ListChecks, Tag } from 'lucide-react';
 import { useWorkOSWholesalerStore } from '@/store/workosStore';
 import { isValidE164, formatDisplay } from '@/shared/utils/phone';
-import { Badge, Button, Input, Empty } from '@/shared/components/ui';
-import { PageBody, PageHeader, Panel } from '@/shared/components/layout/Page';
+import { Badge, Button, Input, Empty } from '@/shared/components/ui';import { PageBody, PageHeader, Panel } from '@/shared/components/layout/Page';
 import { cn } from '@/shared/utils/cn';
 
 /**
@@ -17,6 +16,7 @@ export const AudiencePage: React.FC = () => {
     addContact,
     updateContact,
     deleteContact,
+    toggleContactOptIn,
     addAudienceList,
     deleteAudienceList,
   } = useWorkOSWholesalerStore();
@@ -116,6 +116,7 @@ export const AudiencePage: React.FC = () => {
                       <th className="px-4 py-2.5 text-left font-medium text-ink-500">Phone</th>
                       <th className="px-4 py-2.5 text-left font-medium text-ink-500">Tags</th>
                       <th className="px-4 py-2.5 text-center font-medium text-ink-500">Status</th>
+                      <th className="px-4 py-2.5 text-center font-medium text-ink-500">Consent</th>
                       <th className="px-4 py-2.5 text-right font-medium text-ink-500">Actions</th>
                     </tr>
                   </thead>
@@ -153,6 +154,18 @@ export const AudiencePage: React.FC = () => {
                           >
                             <Badge variant={c.blocked ? 'danger' : 'success'} size="sm">
                               {c.blocked ? 'Blocked' : 'Active'}
+                            </Badge>
+                          </button>
+                        </td>
+                        <td className="px-4 py-2.5 text-center">
+                          <button
+                            type="button"
+                            className="inline-flex h-7 items-center rounded-lg transition hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
+                            onClick={() => toggleContactOptIn(c.id, !c.optedIn)}
+                            title={c.optedIn ? 'Opt out' : 'Opt in'}
+                          >
+                            <Badge variant={c.optedIn ? 'success' : 'muted'} size="sm">
+                              {c.optedIn ? 'Opted in' : c.optedOutAt ? 'Opted out' : 'Not opted in'}
                             </Badge>
                           </button>
                         </td>

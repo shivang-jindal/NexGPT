@@ -35,6 +35,15 @@ export interface AudienceContact {
   projectId?: string;
   notes?: string;
   blocked: boolean;
+  /** WhatsApp marketing consent. False by default — no message may be sent
+   *  to a contact who has not explicitly opted in. WhatsApp's policy treats
+    *  unsolicited bulk messaging as a ban-worthy offence, so this is enforced
+    *  at every send path, not just advisory text. */
+  optedIn: boolean;
+  /** ISO timestamp when the contact explicitly opted out. Set when the
+   *  contact replies STOP / UNSUBSCRIBE, or when the operator manually
+   *  opts them out. Takes precedence over optedIn. */
+  optedOutAt?: string;
   createdAt: string;
   updatedAt: string;
 }

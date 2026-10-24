@@ -10,7 +10,7 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port: 5174,
     host: true,
     fs: {
       // The WhatsApp bridge keeps a Chromium profile and a locked session

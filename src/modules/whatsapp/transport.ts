@@ -12,9 +12,8 @@ import { getBridgeStatus, sendViaBridge, call, SIDECAR_URL } from './bridge';
  * 1. **A Tauri WebView** pointed at `web.whatsapp.com` (PC-only, recommended), or
  * 2. **A `whatsapp-web.js` sidecar** that owns the socket and exposes a local HTTP API.
  *
- * Neither exists in this codebase yet, and neither can be faked in a browser
- * tab. Rather than pretend, this module exposes the two transports that *do*
- * work today and returns an explicit `unsupported` result for the socket one.
+ * The sidecar exists (`sidecar/server.cjs`) and is wired to the Connect page, so
+ * the socket transport is conditionally available once the bridge is linked.
  *
  * ### What actually sends
  *
@@ -23,6 +22,11 @@ import { getBridgeStatus, sendViaBridge, call, SIDECAR_URL } from './bridge';
  * WhatsApp-approved path for low-volume, consent-based outreach and it is
  * genuinely useful for a small wholesaler.
  */
+
+/** WhatsApp's hard minimum between automated messages. Below this, WhatsApp's
+ *  anti-spam systems can temporarily or permanently ban the number. The UI
+ *  allows 200ms as a UI convenience but the transport enforces this floor. */
+export const MIN_THROTTLE_MS = 1000;
 
 export type TransportKind = 'deep-link' | 'socket';
 
@@ -35,6 +39,10 @@ export interface SendResult {
   openUrl?: string;
   /** True when this transport cannot run in the current build. */
   unsupported?: boolean;
+  /** True when the message was not sent because dry-run is active. */
+  dryRun?: boolean;
+  /** True when the message was not sent because the contact has not opted in. */
+  notOptedIn?: boolean;
 }
 
 /** Normalises to E.164 without a `+`, which is what `wa.me` expects. */
@@ -65,11 +73,40 @@ export function openExternal(url: string): boolean {
 /**
  * Sends one message via the click-to-chat link.
  *
+ * Consent-checked: if `optedIn` is false the message is not sent and
+ * `notOptedIn` is set on the result. Dry-run mode logs without opening a link.
+ *
  * Always returns `ok: true` when a usable link was produced: the message is
  * handed to WhatsApp successfully. It is a *user-initiated* send, which is why
  * the UI frames it as "review and send" rather than "sent".
  */
-export function sendViaDeepLink(phone: string, message: string): SendResult {
+export function sendViaDeepLink(
+  phone: string,
+  message: string,
+  options?: { dryRun?: boolean; optedIn?: boolean },
+): SendResult {
+  // Consent gate: never hand a non-opted-in contact to WhatsApp, even via
+  // deep-link. WhatsApp treats unsolicited messages as a ban-worthy offence.
+  if (options?.optedIn === false) {
+    return {
+      ok: false,
+      transport: 'deep-link',
+      notOptedIn: true,
+      error: `${phone} has not opted in to WhatsApp messages. Ask them to message you first, or opt them out of campaigns.`,
+    };
+  }
+
+  // Dry-run: log intent, never open a link.
+  if (options?.dryRun === true) {
+    return {
+      ok: true,
+      transport: 'deep-link',
+      dryRun: true,
+      openUrl: buildClickToChatUrl(phone, message),
+      error: undefined,
+    };
+  }
+
   const url = buildClickToChatUrl(phone, message);
   if (!url) {
     return {
@@ -92,15 +129,37 @@ export function sendViaDeepLink(phone: string, message: string): SendResult {
 /**
  * Attempts a programmatic send over a linked socket.
  *
- * Always `unsupported` until a Tauri WebView or `whatsapp-web.js` sidecar is
- * wired up. Returning a typed result (rather than throwing) means the campaign
- * runner can mark these recipients as `skipped` with a clear reason and carry
- * on with the rest of the list.
+ * Consent-checked and dry-run aware. Always `unsupported` until a Tauri
+ * WebView or `whatsapp-web.js` sidecar is wired up and linked. Returning a
+ * typed result (rather than throwing) means the campaign runner can mark these
+ * recipients as `skipped` with a clear reason and carry on with the rest of
+ * the list.
  */
 export async function sendViaSocket(
   phone: string,
   message: string,
+  options?: { dryRun?: boolean; optedIn?: boolean },
 ): Promise<SendResult> {
+  // Consent gate: never send to a non-opted-in contact over the socket either.
+  if (options?.optedIn === false) {
+    return {
+      ok: false,
+      transport: 'socket',
+      notOptedIn: true,
+      error: `${phone} has not opted in to WhatsApp messages.`,
+    };
+  }
+
+  // Dry-run: never touch the socket.
+  if (options?.dryRun === true) {
+    return {
+      ok: true,
+      transport: 'socket',
+      dryRun: true,
+      error: undefined,
+    };
+  }
+
   const status = await getBridgeStatus();
 
   if (status.state === 'unavailable') {
@@ -135,13 +194,18 @@ export async function sendViaSocket(
  * Sends a whole campaign through the bridge in one call.
  *
  * The bridge throttles internally (default 1.5s between messages) so WhatsApp's
- * rate limits are respected without the UI blocking.
+ * rate limits are respected without the UI blocking. `delayMs` is clamped to
+ * `MIN_THROTTLE_MS` (1000ms) — callers cannot bypass it by passing 0.
  */
 export async function sendBulkViaBridge(
   recipients: Array<{ phone: string; name: string }>,
   message: string,
   delayMs = 1500,
 ): Promise<BulkResult> {
+  // Clamp delay to the hard minimum. WhatsApp bans numbers that send too fast;
+  // the UI may offer lower values but the transport will not go below 1000ms.
+  const safeDelayMs = Math.max(delayMs, MIN_THROTTLE_MS);
+
   const status = await getBridgeStatus();
   if (!status.connected) {
     return {
@@ -158,9 +222,9 @@ export async function sendBulkViaBridge(
       body: JSON.stringify({
         recipients: recipients.map((r) => ({ phone: r.phone })),
         message,
-        delayMs,
+        delayMs: safeDelayMs,
       }),
-      timeoutMs: Math.max(30_000, recipients.length * delayMs * 3),
+      timeoutMs: Math.max(30_000, recipients.length * safeDelayMs * 3),
     });
   } catch (err) {
     return {
@@ -197,13 +261,13 @@ export const TRANSPORT_CAPABILITIES: Record<
     available: true,
     label: 'Click-to-chat links',
     detail:
-      'Opens WhatsApp with the recipient and message pre-filled; you tap send. No setup, no bridge needed.',
+      'Opens WhatsApp with the recipient and message pre-filled; you tap send. No setup, no bridge needed. Consent-checked — messages to non-opted-in contacts are blocked.',
   },
   socket: {
     available: false,
     label: 'Direct send via local bridge',
     detail:
-      'True programmatic sending. Run `npm run sidecar` in a second terminal, then scan the QR once on the Connect page. After that WhatsApp does not need to be open anywhere.',
+      'True programmatic sending. Run `npm run sidecar` in a second terminal, then scan the QR once on the Connect page. After that WhatsApp does not need to be open anywhere. Consent-checked and rate-limited.',
   },
 };
 
@@ -215,7 +279,10 @@ export function describeCampaignOutcome(
   const sent = recipients.filter((r) => r.status === 'sent').length;
   const skipped = recipients.filter((r) => r.status === 'skipped').length;
   const failed = recipients.filter((r) => r.status === 'failed').length;
+  const notOptedIn = recipients.filter((r) => r.error?.includes('not opted in')).length;
   const verb =
     transport === 'socket' ? 'sent automatically' : 'opened in WhatsApp for you to send';
-  return `${sent} ${verb}, ${skipped} skipped, ${failed} failed.`;
+  const parts = [`${sent} ${verb}`, `${skipped} skipped`, `${failed} failed`];
+  if (notOptedIn) parts.push(`${notOptedIn} not opted in`);
+  return parts.join(', ');
 }

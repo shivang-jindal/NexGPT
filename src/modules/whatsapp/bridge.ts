@@ -133,7 +133,23 @@ export async function logoutBridge(): Promise<BridgeStatus> {
 export async function sendViaBridge(
   phone: string,
   message: string,
+  options?: { optedIn?: boolean; dryRun?: boolean },
 ): Promise<{ ok: boolean; id?: string | null; error?: string }> {
+  // Consent gate at the bridge layer: never hand a non-opted-in contact to
+  // whatsapp-web.js. WhatsApp treats unsolicited messages as a ban-worthy
+  // offence — this is the last line of defence before the socket.
+  if (options?.optedIn === false) {
+    return {
+      ok: false,
+      error: `${phone} has not opted in to WhatsApp messages.`,
+    };
+  }
+
+  // Dry-run: never touch the socket.
+  if (options?.dryRun === true) {
+    return { ok: true };
+  }
+
   try {
     const res = await call<{ ok: boolean; id?: string | null }>('/send', {
       method: 'POST',

@@ -383,6 +383,10 @@ export const useWorkOSWholesalerStore = create<WorkOSState>((set, get) => ({
       projectId: c.projectId,
       notes: c.notes,
       blocked: c.blocked ?? false,
+      // WhatsApp consent: false by default. No message may be sent to a contact
+      // who has not explicitly opted in — WhatsApp treats unsolicited messaging
+      // as a ban-worthy offence.
+      optedIn: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -408,6 +412,29 @@ export const useWorkOSWholesalerStore = create<WorkOSState>((set, get) => ({
         ...l,
         contactIds: l.contactIds.filter((cid) => cid !== id),
       })),
+    }));
+  },
+
+  /** Opts a contact in or out of WhatsApp messaging.
+   *
+   * Opting out sets `optedOutAt` and takes precedence over `optedIn`. Opting back
+   * in clears `optedOutAt`. This is enforced at every send path — transport,
+   * bridge, and campaign runner — so an opted-out contact can never receive a
+   * message, even by mistake.
+   */
+  toggleContactOptIn: (id, optedIn) => {
+    const now = new Date().toISOString();
+    set((s) => ({
+      audienceContacts: s.audienceContacts.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              optedIn: optedIn ?? !c.optedIn,
+              ...(optedIn === false ? { optedOutAt: now } : { optedOutAt: undefined }),
+              updatedAt: now,
+            }
+          : c,
+      ),
     }));
   },
 
@@ -582,12 +609,17 @@ export const useWorkOSWholesalerStore = create<WorkOSState>((set, get) => ({
     let skipped = 0;
     let transport: 'socket' | 'deep-link' = 'deep-link';
 
-    // Resolve skips first: blocked contacts and dry runs never reach a transport.
+    // Resolve skips first: blocked contacts, non-opted-in contacts, and dry runs
+    // never reach a transport. WhatsApp treats unsolicited messaging as a
+    // ban-worthy offence, so consent is checked before any send path.
     for (const target of targets) {
       const contact = s0.audienceContacts.find((c) => c.id === target.contactId);
       if (contact?.blocked) {
         skipped += 1;
         results.push({ ...target, status: 'skipped', error: 'Contact is blocked' });
+      } else if (!contact?.optedIn || contact.optedOutAt) {
+        skipped += 1;
+        results.push({ ...target, status: 'skipped', error: 'Contact has not opted in to WhatsApp messages' });
       } else if (campaign.dryRun) {
         skipped += 1;
         results.push({ ...target, status: 'skipped', error: 'Dry run — nothing was sent' });

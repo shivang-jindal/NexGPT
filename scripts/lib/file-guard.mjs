@@ -44,7 +44,10 @@ export function recoverStaleBackups(files) {
     const bak = file + BAK_SUFFIX;
     try {
       if (fs.existsSync(bak)) {
-        fs.copyFileSync(bak, file);
+        // copyFileSync throws EPERM on Windows when the target file carries
+        // the Hidden attribute (as tsbuildinfo files do here). writeFileSync
+        // overwrites in place and works regardless, so use it for the restore.
+        fs.writeFileSync(file, fs.readFileSync(bak));
         fs.rmSync(bak, { force: true });
         repaired.push(file);
         console.log(`  recovered ${path.basename(file)} from a previous interrupted run`);
