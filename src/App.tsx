@@ -335,6 +335,7 @@ const Dashboard: React.FC = () => {
   const done = tasks_.filter((t) => t.status === 'done').length;
   const openBlockers = blockers_.filter((b) => !b.resolved).length;
   const openFindings = findings_.filter((f) => !f.resolved).length;
+  const setCaptureOpen = useWorkOSStore((s) => s.setCaptureOpen);
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -366,7 +367,13 @@ const Dashboard: React.FC = () => {
         <div className="card p-6">
           <h2 className="section-title">Projects</h2>
           <p className="mt-1 text-sm text-ink-500">Jump into a workspace.</p>
-          <ul className="mt-4 space-y-2">
+          {projects.length === 0 ? (
+            <div className="mt-4 rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-5">
+              <p className="font-medium text-ink-900">Your workspace is ready for its first project.</p>
+              <p className="mt-1 text-sm text-ink-500">Capture a brief, meeting note, or screenshot and turn it into trackable work.</p>
+              <Button className="mt-4" size="sm" onClick={() => setCaptureOpen(true)}>Start with a capture</Button>
+            </div>
+          ) : <ul className="mt-4 space-y-2">
             {projects.map((p) => {
               const pct = tasks.filter((t) => t.projectId === p.id);
               const pctDone = pct.filter((t) => t.status === 'done').length;
@@ -397,7 +404,7 @@ const Dashboard: React.FC = () => {
                 </li>
               );
             })}
-          </ul>
+          </ul>}
         </div>
 
         <div className="space-y-4">
@@ -405,7 +412,10 @@ const Dashboard: React.FC = () => {
             <h2 className="section-title">Recent snapshots</h2>
             <p className="mt-1 text-sm text-ink-500">Restorable points in project history.</p>
             {snapshots.length === 0 ? (
-              <p className="mt-4 text-sm text-ink-600">No snapshots taken yet.</p>
+              <div className="mt-4 rounded-xl border border-dashed border-white/15 p-4">
+                <p className="text-sm text-ink-500">Snapshots give you a restore point before a major change.</p>
+                <Link to="/contextos" className="mt-3 inline-flex text-sm font-semibold text-brand-500 hover:text-brand-400">Create your first snapshot <ChevronRight className="ml-1 h-4 w-4" /></Link>
+              </div>
             ) : (
               <ul className="mt-4 space-y-2">
                 {[...snapshots]

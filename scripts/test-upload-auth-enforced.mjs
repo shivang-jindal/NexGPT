@@ -107,18 +107,39 @@ console.log('\n=== starting a sidecar with FIREBASE_PROJECT_ID set ===');
 const errFile = join(mkdtempSync(join(tmpdir(), 'nexgpt-auth-')), 'stderr.log');
 let proc = null;
 
+/**
+ * The spawn options, kept as a named object so the safety invariant can be
+ * asserted. The `finally` block below kills `-proc.pid`, i.e. the whole process
+ * group. That is only safe when the child is its own group leader.
+ *
+ * A previous version spawned without `detached: true` and still called
+ * `process.kill(-proc.pid)`. On Windows the negative PID resolves to this test
+ * runner's own group, so cleanup killed the runner and, through npm, the whole
+ * `npm test` chain — at a random point, with no FAIL line. The invariant is
+ * asserted here rather than trusted, so removing `detached` fails loudly at
+ * startup instead of turning into an intermittent chain-killer again.
+ */
+const spawnOptions = {
+  cwd: REPO,
+  env: {
+    ...process.env,
+    // The whole point of the test: verification on, different port so it cannot
+    // collide with a sidecar the developer already has running.
+    WORKOS_SIDECAR_PORT: String(PORT),
+    FIREBASE_PROJECT_ID: PROJECT,
+  },
+  stdio: ['ignore', 'pipe', 'pipe'],
+  detached: true,
+};
+
+if (spawnOptions.detached !== true) {
+  throw new Error(
+    'test-upload-auth-enforced: child must be detached because cleanup kills -proc.pid (the process group).',
+  );
+}
+
 try {
-  proc = spawn(process.execPath, ['sidecar/server.cjs'], {
-    cwd: REPO,
-    env: {
-      ...process.env,
-      // The whole point of the test: verification on, different port so it cannot
-      // collide with a sidecar the developer already has running.
-      WORKOS_SIDECAR_PORT: String(PORT),
-      FIREBASE_PROJECT_ID: PROJECT,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  proc = spawn(process.execPath, ['sidecar/server.cjs'], spawnOptions);
 
   let stderr = '';
   proc.stderr.on('data', (d) => {
