@@ -40,6 +40,8 @@ import {
   useWorkOSStore,
   StatCard,
 } from './shared';
+import { BusinessOverviewPanel } from './modules/business/BusinessOverviewPanel';
+import { WorkflowsPanel } from './modules/business/WorkflowsPanel';
 import { MessMapPage } from './modules/messmap/MessMapPage';
 import { RadarPage } from './modules/radar/RadarPage';
 import { MessMapCaptureModal } from './modules/messmap/MessMapCaptureModal';
@@ -461,6 +463,9 @@ const Dashboard: React.FC = () => {
           </div>
         </div>
       </section>
+
+      <BusinessOverviewPanel projectId={pid} />
+      <WorkflowsPanel />
     </div>
   );
 };
