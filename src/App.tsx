@@ -42,6 +42,7 @@ import {
 } from './shared';
 import { BusinessOverviewPanel } from './modules/business/BusinessOverviewPanel';
 import { WorkflowsPanel } from './modules/business/WorkflowsPanel';
+import { OfficialMessagingPage } from './modules/whatsapp/pages/OfficialMessagingPage';
 import { MessMapPage } from './modules/messmap/MessMapPage';
 import { RadarPage } from './modules/radar/RadarPage';
 import { MessMapCaptureModal } from './modules/messmap/MessMapCaptureModal';
@@ -145,6 +146,7 @@ const NAV: NavGroup[] = [
     title: 'WhatsApp',
     items: [
       { to: '/whatsapp', label: 'Connect', hint: 'Link a device', icon: <PlugZap className="h-4 w-4" /> },
+      { to: '/whatsapp/official', label: 'Official API', hint: 'Meta Cloud API', icon: <ShieldAlert className="h-4 w-4" /> },
       { to: '/whatsapp/campaigns', label: 'Campaigns', hint: 'Bulk + targeted', icon: <Send className="h-4 w-4" /> },
       { to: '/whatsapp/audience', label: 'Audience', hint: 'Contacts & segments', icon: <Users className="h-4 w-4" /> },
       { to: '/whatsapp/templates', label: 'Templates', hint: 'Variables', icon: <FileText className="h-4 w-4" /> },
@@ -705,6 +707,7 @@ function Shell() {
 
             {/* WhatsApp */}
             <Route path="/whatsapp" element={<WhatsAppConnectPage />} />
+        <Route path="/whatsapp/official" element={<OfficialMessagingPage />} />
             <Route path="/whatsapp/campaigns" element={<CampaignsPage />} />
             <Route path="/whatsapp/audience" element={<AudiencePage />} />
             <Route path="/whatsapp/templates" element={<TemplatesPage />} />

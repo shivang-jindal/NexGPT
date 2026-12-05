@@ -43,6 +43,18 @@ const { packaged, dataDir: DATA_DIR, authDir: AUTH_DIR, configFile: CONFIG_FILE,
 const { createUploadRouter } = require('./uploadRoute.cjs');
 const autoReply = require('./autoReply.cjs');
 const supabase = require('./supabase.cjs');
+const officialWhatsApp = require('./whatsappOfficial.cjs');
+
+/**
+ * Official WhatsApp Business Platform adapter.
+ *
+ * This is a SEPARATE, supported transport. The whatsapp-web.js bridge below
+ * remains for existing local use but is legacy: it automates a WhatsApp Web
+ * session and is not used by any new sending path. The access token is read
+ * from server env only — it is never exposed to the renderer or put in a VITE_
+ * variable. Every send still requires explicit approval (tier 4).
+ */
+const officialClient = officialWhatsApp.createClient(process.env);
 supabase.loadEnvFiles(ROOT, paths);
 
 for (const d of [DATA_DIR, AUTH_DIR]) {
@@ -816,6 +828,78 @@ app.get('/api/supabase/status', (_req, res) => {
     res.json(supabase.status());
   } catch (err) {
     res.status(500).json({ configured: false, error: err?.message ?? 'Could not read configuration.' });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Official WhatsApp Business Platform (Cloud API)                      */
+/* ------------------------------------------------------------------ */
+
+/** Config report only — booleans and names, never the token. */
+app.get('/api/whatsapp-official/status', (_req, res) => {
+  res.json({ ok: true, ...officialClient.config, legacyBridge: 'whatsapp-web.js (unofficial, deprecated)' });
+});
+
+/** Meta webhook verification handshake. */
+app.get('/api/whatsapp-official/webhook', (req, res) => {
+  const r = officialClient.verifyWebhook(
+    String(req.query['hub.mode'] || ''),
+    String(req.query['hub.verify_token'] || ''),
+    req.query['hub.challenge'],
+  );
+  if (!r.ok) return res.status(403).json({ error: 'Webhook verification failed.' });
+  res.type('text/plain').send(r.challenge);
+});
+
+/** Inbound delivery-status webhook. Returns normalised events for the client
+ *  to merge into the message log; does not fabricate any status. */
+app.post('/api/whatsapp-official/webhook', (req, res) => {
+  try {
+    res.json({ ok: true, events: officialClient.deliveryEvents(req.body) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err?.message ?? 'Invalid webhook payload.' });
+  }
+});
+
+/** Approved Meta templates. Read-only. */
+app.get('/api/whatsapp-official/templates', async (_req, res) => {
+  try {
+    res.json({ ok: true, templates: await officialClient.listTemplates() });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err?.message ?? 'Could not list templates.' });
+  }
+});
+
+/** Render a preview without sending. */
+app.post('/api/whatsapp-official/preview', (req, res) => {
+  const b = req.body ?? {};
+  res.json({ ok: true, ...officialClient.preview(b.template, b.values) });
+});
+
+/**
+ * Send via the official API. Requires `approved: true` in the request, which
+ * the renderer sets only after the central permissions registry allows tier 4.
+ * Dry-run returns a preview and sends nothing.
+ */
+app.post('/api/whatsapp-official/send', async (req, res) => {
+  const b = req.body ?? {};
+  try {
+    const result = await officialClient.sendTemplate({
+      to: b.to,
+      templateName: b.templateName,
+      language: b.language,
+      components: b.components,
+      values: b.values,
+      dryRun: b.dryRun === true,
+      approved: b.approved === true,
+      idempotencyKey: b.idempotencyKey,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    const statusCode = err.code === 'APPROVAL_REQUIRED' || err.code === 'INVALID_RECIPIENT' || err.code === 'TEMPLATE_REQUIRED'
+      ? 400
+      : 502;
+    res.status(statusCode).json({ ok: false, code: err.code, error: err.message });
   }
 });
 

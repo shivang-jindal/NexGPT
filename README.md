@@ -17,7 +17,7 @@ data lives on your machine, and what is and is not deployed to Firebase.
 
 ```bash
 npm install
-npm run dev          # Vite dev server + HMR on :5173
+npm run dev          # Vite dev server + HMR on :5174
 npm run sidecar      # backend on :3199 (serves dist/ in production mode)
 npm run desktop      # Electron shell against the dev server
 ```
@@ -128,7 +128,7 @@ To confirm the provider is on without opening the console, ask Identity Toolkit 
 auth URI for it and look at the response:
 
     POST https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=…
-      { "providerId": "google.com", "continueUri": "http://localhost:5173/__/auth/handler" }
+      { "providerId": "google.com", "continueUri": "http://localhost:5174/__/auth/handler" }
 
 HTTP 200 with a `google.com` `authUri` means enabled. HTTP 400 with
 `OPERATION_NOT_ALLOWED: The identity provider configuration is not found` means it is not.

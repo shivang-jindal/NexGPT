@@ -1,0 +1,239 @@
+/**
+ * Official WhatsApp Business Platform (Cloud API) adapter.
+ *
+ * This uses Meta's supported Graph API — NOT whatsapp-web.js. The old bridge in
+ * server.cjs automates a WhatsApp Web session, which is an unofficial client
+ * and is explicitly not used for any new sending path. Nothing here bypasses
+ * a platform restriction: messages are template-based, consent is checked by
+ * the caller, and Meta controls template approval and delivery.
+ *
+ * Server-side only. The access token is read from process.env under a NON-VITE_
+ * name and is never returned by any endpoint or written to disk.
+ *
+ * ## Configuration (server env, never VITE_)
+ *   WA_ACCESS_TOKEN          — Meta system user / app token
+ *   WA_PHONE_NUMBER_ID       — sending phone number id
+ *   WA_BUSINESS_ACCOUNT_ID   — for template listing
+ *   WA_WEBHOOK_VERIFY_TOKEN  — chosen by the operator, for the handshake
+ *   WA_API_VERSION           — defaults to v20.0
+ *
+ * All send endpoints require `approved: true`, mirroring tier 4 of the central
+ * permissions registry. The TS layer calls checkAction before invoking these.
+ */
+'use strict';
+
+const DEFAULT_VERSION = 'v20.0';
+const MIN_SEND_INTERVAL_MS = 1000;
+const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+
+function configFromEnv(env) {
+  return {
+    token: String(env.WA_ACCESS_TOKEN || ''),
+    phoneId: String(env.WA_PHONE_NUMBER_ID || ''),
+    businessId: String(env.WA_BUSINESS_ACCOUNT_ID || ''),
+    verifyToken: String(env.WA_WEBHOOK_VERIFY_TOKEN || ''),
+    version: String(env.WA_API_VERSION || DEFAULT_VERSION),
+  };
+}
+
+function status(cfg, names) {
+  const missing = names.filter((n) => !cfg[n]);
+  return {
+    configured: missing.length === 0,
+    missing,
+    version: cfg.version,
+    // Booleans only — never echo the token.
+    tokenPresent: Boolean(cfg.token),
+  };
+}
+
+function apiUrl(cfg, path) {
+  return `https://graph.facebook.com/${cfg.version}/${path}`;
+}
+
+/**
+ * Creates a client. `fetchImpl` is injectable so the adapter can be tested
+ * without network access; production uses globalThis.fetch.
+ */
+function createClient(env, fetchImpl) {
+  const cfg = configFromEnv(env);
+  const fetcher = fetchImpl || ((url, init) => globalThis.fetch(url, init));
+  const recent = new Map(); // key -> { at, result }
+  let lastSendAt = 0;
+
+  function prune(now) {
+    for (const [k, v] of recent) if (now - v.at > IDEMPOTENCY_TTL_MS) recent.delete(k);
+  }
+
+  async function graph(path, init = {}) {
+    if (!cfg.token) throw new Error('WhatsApp Business Platform is not configured (no access token).');
+    const url = apiUrl(cfg, path);
+    const res = await fetcher(url, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json',
+        ...(init.headers || {}),
+      },
+    });
+    const text = await res.text();
+    let body;
+    try { body = text ? JSON.parse(text) : {}; } catch { body = { raw: text.slice(0, 500) }; }
+    if (!res.ok) {
+      const message = (body && body.error && body.error.message) || `Graph API returned HTTP ${res.status}`;
+      const err = new Error(message);
+      err.status = res.status;
+      err.code = body && body.error && body.error.code;
+      throw err;
+    }
+    return body;
+  }
+
+  /** Meta's webhook verification handshake. Never accepts a wrong token. */
+  function verifyWebhook(mode, token, challenge) {
+    if (mode === 'subscribe' && cfg.verifyToken && token === cfg.verifyToken) {
+      return { ok: true, challenge: String(challenge || '') };
+    }
+    return { ok: false, challenge: null };
+  }
+
+  /** List approved templates. Read-only; requires a business account id. */
+  async function listTemplates() {
+    if (!cfg.businessId) throw new Error('WA_BUSINESS_ACCOUNT_ID is not configured.');
+    const body = await graph(`${cfg.businessId}/message_templates`, { method: 'GET' });
+    return (body.data || []).map((t) => ({
+      id: t.id,
+      name: t.name,
+      language: t.language,
+      status: t.status,
+      category: t.category,
+      components: Array.isArray(t.components) ? t.components : [],
+    }));
+  }
+
+  /**
+   * Build a preview of a template message without sending it. Uses only real
+   * template components and caller-supplied values — no invented content.
+   */
+  function preview(template, values) {
+    if (!template || !Array.isArray(template.components)) return { parts: [], text: '' };
+    const parts = [];
+    for (const c of template.components) {
+      if (c.type !== 'BODY') continue;
+      // Template-definition shape: BODY.text contains {{1}} placeholders.
+      if (typeof c.text === 'string') {
+        let text = c.text;
+        for (const match of text.matchAll(/\{\{(\d+)\}\}/g)) {
+          const value = values && values[match[1]];
+          text = text.replace(match[0], value === undefined ? match[0] : String(value));
+        }
+        parts.push(text);
+        continue;
+      }
+      // Send-payload shape (dry-run of a prepared message): parameters carry
+      // the concrete values. Show only those values — never invent template text.
+      if (Array.isArray(c.parameters)) {
+        for (const p of c.parameters) {
+          if (p && p.text !== undefined && p.text !== null) parts.push(String(p.text));
+        }
+      }
+    }
+    return { parts, text: parts.join('\n') };
+  }
+
+  /**
+   * Send an approved template message.
+   *
+   * Guards, in order:
+   *   1. explicit approval (tier 4)
+   *   2. configured credentials
+   *   3. dry-run (returns a preview, sends nothing)
+   *   4. idempotency — a repeated key returns the original result
+   *   5. rate limit — enforces MIN_SEND_INTERVAL_MS server-side
+   *
+   * The caller MUST check consent; this adapter cannot see the contact store.
+   * It refuses sends to non-E.164 numbers as a basic sanity check.
+   */
+  async function sendTemplate(input) {
+    if (input.approved !== true) {
+      const err = new Error('Sending requires explicit approval (tier 4 action).');
+      err.code = 'APPROVAL_REQUIRED';
+      throw err;
+    }
+    if (!cfg.phoneId) throw new Error('WA_PHONE_NUMBER_ID is not configured.');
+    const to = String(input.to || '').replace(/\D/g, '');
+    if (to.length < 8 || to.length > 15) {
+      const err = new Error('Recipient is not a valid E.164 phone number.');
+      err.code = 'INVALID_RECIPIENT';
+      throw err;
+    }
+    const templateName = String(input.templateName || '');
+    if (!templateName) {
+      const err = new Error('A template name is required — free-form sends are not supported by the Business Platform.');
+      err.code = 'TEMPLATE_REQUIRED';
+      throw err;
+    }
+
+    const key = String(input.idempotencyKey || `${to}:${templateName}:${input.body || ''}`);
+    const now = Date.now();
+    prune(now);
+    if (recent.has(key)) return { ...recent.get(key).result, idempotent: true };
+
+    const payload = {
+      messaging_product: 'whatsapp',
+      to,
+      type: 'template',
+      template: {
+        name: templateName,
+        language: { code: String(input.language || 'en') },
+        ...(input.components ? { components: input.components } : {}),
+      },
+    };
+
+    if (input.dryRun === true) {
+      return { ok: true, dryRun: true, preview: preview({ components: input.components || [] }, input.values), payload };
+    }
+
+    const wait = MIN_SEND_INTERVAL_MS - (now - lastSendAt);
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastSendAt = Date.now();
+
+    const body = await graph(`${cfg.phoneId}/messages`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify(payload),
+    });
+    const result = {
+      ok: true,
+      messageId: (body.messages && body.messages[0] && body.messages[0].id) || null,
+      to,
+      status: 'sent',
+    };
+    recent.set(key, { at: Date.now(), result });
+    return result;
+  }
+
+  /**
+   * Normalise a Meta webhook payload into delivery-status events.
+   * Only statuses Meta actually reports are emitted.
+   */
+  function deliveryEvents(payload) {
+    const events = [];
+    for (const entry of (payload && payload.entry) || []) {
+      for (const change of entry.changes || []) {
+        if (change.field !== 'messages') continue;
+        for (const m of (change.value && change.value.messages) || []) {
+          if (m.type !== 'status' || !m.statuses) continue;
+          for (const s of m.statuses) {
+            events.push({ messageId: s.id, status: s.status, at: s.timestamp, recipient: s.recipient_id });
+          }
+        }
+      }
+    }
+    return events;
+  }
+
+  return { config: status(cfg, ['token', 'phoneId', 'businessId', 'verifyToken']), verifyWebhook, listTemplates, preview, sendTemplate, deliveryEvents };
+}
+
+module.exports = { createClient, configFromEnv, status, apiUrl, DEFAULT_VERSION, MIN_SEND_INTERVAL_MS, IDEMPOTENCY_TTL_MS };
