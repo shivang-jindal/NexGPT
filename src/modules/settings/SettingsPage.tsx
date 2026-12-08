@@ -201,6 +201,7 @@ export const SettingsPage: React.FC = () => {
         savedAt: new Date().toISOString(),
       });
       await writeStorage('wholesaler', {
+        whatsappSession: wholesalerState.whatsappSession,
         stockItems: wholesalerState.stockItems,
         stockChangeLogs: wholesalerState.stockChangeLogs,
         audienceContacts: wholesalerState.audienceContacts,
@@ -211,6 +212,10 @@ export const SettingsPage: React.FC = () => {
         automationRules: wholesalerState.automationRules,
         automationLogs: wholesalerState.automationLogs,
         outOfStockPrompts: wholesalerState.outOfStockPrompts,
+        aiProviders: wholesalers.aiProviders,
+        aiChatSessions: wholesalers.aiChatSessions,
+        activeAiChatId: wholesalers.activeAiChatId,
+        localAuditLogs: wholesalers.localAuditLogs,
         appSettings: wholesalerState.appSettings,
         savedAt: new Date().toISOString(),
       });

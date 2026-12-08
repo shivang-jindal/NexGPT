@@ -163,6 +163,7 @@ const audienceContacts: AudienceContact[] = [
   phone: `+91${phone as string}`,
   tags: tags as string[],
   blocked: false,
+  optedIn: false,
   notes: i === 3 ? 'Prefers WhatsApp after 6pm.' : undefined,
   createdAt: daysAgo(30 - i),
   updatedAt: daysAgo(30 - i),

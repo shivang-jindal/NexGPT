@@ -112,7 +112,7 @@ export interface BusinessOverviewInput {
   projectId?: string | null;
 }
 
-const scoped = <T extends { projectId: string }>(list: T[], projectId?: string | null): T[] =>
+const scoped = <T extends { projectId?: string }>(list: T[], projectId?: string | null): T[] =>
   projectId ? list.filter((x) => x.projectId === projectId) : list;
 
 /* -------------------------------------------------------------------------- */
@@ -149,7 +149,7 @@ export function selectInventory(input: BusinessOverviewInput): BusinessOverview[
   const alerts: InventoryAlert[] = input.stockItems
     .filter((s) => s.active)
     .filter((s) => s.qty <= s.minQty)
-    .map((s) => ({
+    .map((s): InventoryAlert => ({
       stockItemId: s.id,
       name: s.name,
       qty: s.qty,

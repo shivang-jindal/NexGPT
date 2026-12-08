@@ -88,14 +88,16 @@ export const WorkflowsPanel: React.FC = () => {
       if (step.actionId === 'campaign.draft') {
         const campaign = addCampaign({
           name: `Draft from ${String(values.item ?? 'workflow')}`,
-          message: String(outputs['triage']?.summary ?? 'Restock note draft'),
+          message: String(
+            (outputs['triage'] as { summary?: unknown } | undefined)?.summary ?? 'Restock note draft',
+          ),
           dryRun: true,
         });
         return { campaignId: campaign.id, draftOnly: true };
       }
       if (step.actionId === 'campaign.send') {
         throw new Error(
-          'Sending is disabled: the official WhatsApp Business Platform adapter is not configured yet.',
+          'Workflow-based sending is not connected. Use the Official Messaging page to send an approved template.',
         );
       }
       return { recorded: step.label };

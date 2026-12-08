@@ -66,6 +66,7 @@ interface WorkOSState {
   addContact: (c: Partial<AudienceContact> & { name: string; phone: string }) => AudienceContact;
   updateContact: (id: string, patch: Partial<AudienceContact>) => void;
   deleteContact: (id: string) => void;
+  toggleContactOptIn: (id: string, optedIn?: boolean) => void;
   addAudienceList: (l: Partial<AudienceList> & { name: string }) => AudienceList;
   updateAudienceList: (id: string, patch: Partial<AudienceList>) => void;
   deleteAudienceList: (id: string) => void;
@@ -975,6 +976,42 @@ export function useWholesalerPersistence(uid?: string | null): void {
  */
 export function restoreWholesalerSnapshot(snapshot: Record<string, unknown>): boolean {
   if (typeof window === 'undefined') return false;
+  const arrayKeys = [
+    'stockItems',
+    'stockChangeLogs',
+    'audienceContacts',
+    'audienceLists',
+    'whatsappCampaigns',
+    'whatsappMessageLogs',
+    'messageTemplates',
+    'aiProviders',
+    'aiChatSessions',
+    'automationRules',
+    'automationLogs',
+    'outOfStockPrompts',
+    'localAuditLogs',
+  ] as const;
+  if (arrayKeys.some((key) => snapshot[key] !== undefined && !Array.isArray(snapshot[key]))) {
+    return false;
+  }
+  const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+
+  // Settings now backs up two non-array slices as well. Validating only arrays
+  // and appSettings let a malformed whatsappSession or activeAiChatId through
+  // and straight into the store, where components read fields off them. A
+  // corrupt snapshot must be refused whole, not half-validated.
+  for (const key of ['appSettings', 'whatsappSession'] as const) {
+    if (snapshot[key] !== undefined && !isPlainObject(snapshot[key])) return false;
+  }
+  if (
+    snapshot.activeAiChatId !== undefined &&
+    snapshot.activeAiChatId !== null &&
+    typeof snapshot.activeAiChatId !== 'string'
+  ) {
+    return false;
+  }
+
   const { savedAt: _savedAt, hydrated: _hydrated, ...rest } = snapshot;
 
   let wrote = false;

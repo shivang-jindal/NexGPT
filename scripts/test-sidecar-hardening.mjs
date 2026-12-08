@@ -213,6 +213,23 @@ const healthUp = async () => {
     });
   }
 
+  {
+    const key = `backup-round-trip-${process.pid}`;
+    const payload = { schemaVersion: 1, savedAt: new Date().toISOString(), marker: 'sidecar-test' };
+    const saved = await request(`/api/storage/${key}`, {
+      method: 'PUT',
+      body: JSON.stringify({ data: payload }),
+    });
+    const loaded = await request(`/api/storage/${key}`).then((r) => r.json());
+    await request(`/api/storage/${key}`, { method: 'DELETE' });
+
+    check('durable storage round-trips a backup-shaped document', () => {
+      eq(saved.status, 200, 'save status');
+      eq(loaded.exists, true, 'document exists');
+      eq(loaded.data, payload, 'payload');
+    });
+  }
+
   child.kill('SIGKILL');
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

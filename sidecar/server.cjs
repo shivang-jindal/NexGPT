@@ -237,6 +237,29 @@ function safeKey(key) {
   return `${clean}.json`;
 }
 
+/**
+ * Replace a JSON document safely on filesystems that reject an atomic
+ * replacement rename. The normal path remains write-temp-then-rename; the
+ * fallback copies the complete temp file and removes it only after the copy
+ * succeeds, preserving the original error if both operations fail.
+ */
+async function replaceStorageFile(tmp, file) {
+  try {
+    await fsp.rename(tmp, file);
+    return;
+  } catch (renameError) {
+    // Only a failed COPY means the write failed. A leftover temp file after a
+    // successful copy is harmless — throwing the rename error here would report
+    // a failed save even though the data was written.
+    try {
+      await fsp.copyFile(tmp, file);
+    } catch {
+      throw renameError;
+    }
+    await fsp.rm(tmp, { force: true }).catch(() => undefined);
+  }
+}
+
 app.get('/api/storage/:key', async (req, res) => {
   try {
     const file = path.join(DATA_DIR, safeKey(req.params.key));
@@ -256,7 +279,7 @@ app.put('/api/storage/:key', async (req, res) => {
     // leave a truncated file behind.
     const tmp = `${file}.tmp`;
     await fsp.writeFile(tmp, JSON.stringify(req.body?.data ?? null, null, 2), 'utf8');
-    await fsp.rename(tmp, file);
+    await replaceStorageFile(tmp, file);
     res.json({ ok: true, key: req.params.key, bytes: fs.statSync(file).size });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });

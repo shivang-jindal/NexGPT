@@ -100,6 +100,37 @@ function hasWindow(): boolean {
   return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const COLLECTION_KEYS: readonly (keyof PersistedState)[] = [
+  'projects',
+  'captures',
+  'tasks',
+  'requirements',
+  'findings',
+  'screenshots',
+  'blockers',
+  'decisions',
+  'snapshots',
+  'lessons',
+  'insights',
+  'timelineEvents',
+  'deadlines',
+  'dependencies',
+  'notes',
+  'autopsies',
+  'toasts',
+];
+
+/** Rejects corrupted backups before they can replace a usable local dataset. */
+function hasValidPersistedShape(value: Record<string, unknown>): boolean {
+  if (value.ui !== undefined && !isRecord(value.ui)) return false;
+  if (value.settings !== undefined && !isRecord(value.settings)) return false;
+  return COLLECTION_KEYS.every((key) => value[key] === undefined || Array.isArray(value[key]));
+}
+
 /**
  * Parses persisted JSON, filling any key that is absent (or `undefined`) from
  * {@link emptyPersistedState}. This is what makes a schema bump survivable:
@@ -109,6 +140,7 @@ function safeParse(raw: string): PersistedState | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    if (!hasValidPersistedShape(parsed as Record<string, unknown>)) return null;
 
     const base = emptyPersistedState();
     const merged: PersistedState = {
@@ -226,5 +258,8 @@ export function restoreWorkOS(snapshot: Record<string, unknown>): boolean {
   // Merge over the empty defaults so a snapshot that omits a key (the
   // on-disk format has no `toasts`) still produces a complete, valid state
   // rather than failing on the first missing field.
-  return saveWorkOS({ ...emptyPersistedState(), ...(rest as Partial<PersistedState>) });
+  const candidate = { ...emptyPersistedState(), ...(rest as Partial<PersistedState>) };
+  const validated = safeParse(JSON.stringify(candidate));
+  if (!validated) return false;
+  return saveWorkOS(validated);
 }

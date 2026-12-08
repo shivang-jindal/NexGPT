@@ -102,7 +102,7 @@ export function sendViaDeepLink(
       ok: true,
       transport: 'deep-link',
       dryRun: true,
-      openUrl: buildClickToChatUrl(phone, message),
+      openUrl: buildClickToChatUrl(phone, message) ?? undefined,
       error: undefined,
     };
   }

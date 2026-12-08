@@ -96,7 +96,7 @@ path.
 | RTDB | Sidecar/backend | `auth.uid === $uid` | No | Regional URL validated |
 | Meta WhatsApp Cloud API | Sidecar → graph.facebook.com | `WA_ACCESS_TOKEN` (server env) | No — adapter tested with mocked fetch | Needs real Meta credentials |
 | WhatsApp webhook | Meta → sidecar | `WA_WEBHOOK_VERIFY_TOKEN` | No | Handshake + event parsing tested |
-| AI providers (5) | Renderer → provider APIs | Local keychain keys | No — logic tested | Keys never synced |
+| AI providers (5) | Renderer → provider APIs | Electron safeStorage when available; localStorage fallback in browser or when the OS keyring is unavailable | No — logic tested | Keys never synced |
 | Local disk store | Sidecar → JSON files | Loopback + CORS gate | Yes | File-guard tested |
 | OS keychain | Renderer → Electron IPC | `assertTrustedSender` | Yes | 6 handlers tested |
 
@@ -110,10 +110,11 @@ path.
 | `test:permissions` (24) | Four tiers, fail-closed default, chain integrity, two tamper cases | Green |
 | `test:workflows` (26) | Validation, ordered execution, approval gate, retry, cancel, history | Green |
 | `test:wa:official` (33) | Config secrecy, webhook token, approval, idempotency, dry-run, rate limit, delivery events | Green |
-| Pre-existing 21 suites | Auth, rules, sync policy, AI keys, Electron, storage scope, scanners, tabs, render, a11y, file guard, etc. | All green |
-| **Total** | **25 suites in `npm test`** | **Exit 0** |
+| `test:backup` (9) + `test:pilot` (14) | Valid/malformed restore, synthetic inventory-to-draft workflow, no-send dry run | Green |
+| Remaining suites | Auth, rules, sync policy, AI keys, uploads/API, Electron, storage scope, scanners, tabs, render, a11y, file guard, etc. | All green |
+| **Total** | **31 suites in `npm run test:all`** | **Exit 0** |
 
-`npm run build` completes with a clean dist scan. `tsc --noEmit` clean.
+`npm run build` completes with a clean dist scan and `tsc --noEmit` passes. The build still reports a 758 kB Firebase chunk, a Vite CJS API deprecation, and a PostCSS module-type warning; these do not fail the build.
 Tests are self-proving: negative tests and invariant assertions prove each
 check can fail. Three of my own test fixtures were wrong during development
 and the tests caught them — the intended behaviour.
@@ -133,7 +134,7 @@ and the tests caught them — the intended behaviour.
 | Two-account Firestore isolation test | Needs two real Google accounts and two browsers. |
 | WhatsApp delivery to a real phone | Needs a linked account and a recipient. |
 | WDAC / code-signing resolution | Needs the machine's CodeIntegrity event and possibly a purchased certificate. |
-| Actual AI processing in workflows | Engine injects `aiRunner`; the UI currently uses a labelled deterministic stand-in until a provider is selected. |
+| Actual AI processing in workflows | Engine injects `aiRunner`; the UI currently uses a labelled deterministic stand-in. Provider-backed execution is not wired into workflow runs. |
 
 ---
 
@@ -147,3 +148,13 @@ and the tests caught them — the intended behaviour.
 - Port docs corrected to 5174
 
 Once the email is verified at github.com/settings/emails, run `git push origin main`.
+
+### Continuation verification (2026-12-05)
+
+This addendum supersedes the snapshot above where it differs:
+
+- `npm run test:all`: 31 suites passed, exit 0, including backup/restore, synthetic pilot, uploads API, auth enforcement, and official WhatsApp adapter checks.
+- `npm run build`: passed; production environment guard and dist secret scan passed, and TypeScript completed without errors. Vite reported a 758 kB Firebase chunk, a CJS API deprecation, and a PostCSS module-type warning.
+- The working tree is not clean: the Phase 4/5 work is three commits ahead of `origin/main`, with additional backup/pilot and Windows storage hardening changes uncommitted.
+- Push was not completed. Local `gh auth status` reports an invalid token. Restore GitHub authentication, review the pending working-tree diff, then push the intended commits.
+- `WorkflowsPanel` reports accurately that workflow-based WhatsApp sending is not connected; approved template sends are available through the Official Messaging page.

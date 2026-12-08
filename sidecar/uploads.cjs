@@ -160,6 +160,29 @@ function buildScreenshotName({ uid, given = '', family = '', date, seq, ext }) {
 let chain = Promise.resolve();
 
 /**
+ * Replace the counter file even when the host rejects an atomic replacement
+ * rename (seen on some Windows sandboxed filesystems). The fallback still
+ * writes the complete JSON value before removing the temporary file, and it
+ * preserves the original rename error if both paths fail.
+ */
+async function replaceCounterFile(tmp, file) {
+  try {
+    await fsp.rename(tmp, file);
+    return;
+  } catch (renameError) {
+    // A failed temp-file removal is not a failed counter write. Only the copy
+    // determines success; ignoring an rm failure avoids a false error after the
+    // sequence number has already been committed.
+    try {
+      await fsp.copyFile(tmp, file);
+    } catch {
+      throw renameError;
+    }
+    await fsp.rm(tmp, { force: true }).catch(() => undefined);
+  }
+}
+
+/**
  * Reserves the next sequence number for a uid.
  *
  * @param {string} dir   directory to keep counters in
@@ -181,7 +204,7 @@ function nextSequence(dir, uid) {
     // Write-then-rename so a crash mid-write cannot leave a truncated counter.
     const tmp = `${file}.tmp`;
     await fsp.writeFile(tmp, JSON.stringify({ n: next }), 'utf8');
-    await fsp.rename(tmp, file);
+    await replaceCounterFile(tmp, file);
     return next;
   });
   // Keep the chain alive even if one call rejects.
