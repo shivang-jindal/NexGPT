@@ -16,7 +16,7 @@
  * service-role key is privileged: it bypasses Row Level Security entirely. It
  * belongs to the backend process only and is read there from `process.env` —
  * see `sidecar/supabase.cjs`. Nothing in `src/` may read it, and
- * `vite.config.ts` already denies `.env*` to the dev server filesystem.
+ * `vite.config.mts` already denies `.env*` to the dev server filesystem.
  */
 
 export interface SupabasePublicConfig {

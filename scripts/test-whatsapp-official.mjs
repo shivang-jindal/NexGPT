@@ -9,6 +9,9 @@
  * Run: node scripts/test-whatsapp-official.mjs
  */
 import { createRequire } from 'node:module';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 const require = createRequire(import.meta.url);
 const wa = require('../sidecar/whatsappOfficial.cjs');
 
@@ -137,6 +140,32 @@ console.log('\n=== delivery status from webhook ===');
   ok('message ids carried through', events[0].messageId === 'wamid.1');
   const other = c.deliveryEvents({ entry: [{ changes: [{ field: 'statuses', value: {} }] }] });
   ok('unrelated fields ignored', other.length === 0);
+}
+
+console.log('\n=== idempotency survives a sidecar restart ===');
+{
+  const dir = mkdtempSync(path.join(tmpdir(), 'wa-idem-'));
+  const stateFile = path.join(dir, 'idem.json');
+  let calls = 0;
+  const { fetcher } = mockFetch(async () => { calls++; return jsonResponse({ messages: [{ id: 'wamid.persist' }] }); });
+
+  const first = wa.createClient(ENV, fetcher, { stateFile });
+  const a = await first.sendTemplate({ to: '+919876543210', templateName: 't', approved: true, idempotencyKey: 'restart-key' });
+  ok('first send succeeded', a.ok === true);
+  ok('ledger was written to disk', readFileSync(stateFile, 'utf8').includes('restart-key'));
+
+  // Simulate a process restart: a new client with no memory of the first.
+  const second = wa.createClient(ENV, fetcher, { stateFile });
+  const b = await second.sendTemplate({ to: '+919876543210', templateName: 't', approved: true, idempotencyKey: 'restart-key' });
+  ok('repeat after restart is recognised', b.idempotent === true);
+  ok('same message id returned', a.messageId === b.messageId);
+  ok('no second Graph API call', calls === 1, String(calls));
+
+  // A corrupt ledger must not block sends or crash startup.
+  writeFileSync(stateFile, '{not json');
+  const third = wa.createClient(ENV, fetcher, { stateFile });
+  const c = await third.sendTemplate({ to: '+919876543210', templateName: 't', approved: true, idempotencyKey: 'after-corrupt' });
+  ok('corrupt ledger degrades safely', c.ok === true && c.idempotent === undefined);
 }
 
 console.log('\n=== rate limit is server-side, not caller-controlled ===');

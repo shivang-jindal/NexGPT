@@ -54,7 +54,16 @@ const officialWhatsApp = require('./whatsappOfficial.cjs');
  * from server env only — it is never exposed to the renderer or put in a VITE_
  * variable. Every send still requires explicit approval (tier 4).
  */
-const officialClient = officialWhatsApp.createClient(process.env);
+const officialClient = officialWhatsApp.createClient(
+  {
+    ...process.env,
+    // Persist the idempotency ledger beside the other local state so it survives
+    // a sidecar restart within the 24h window. Without this, a retry could send
+    // a second real message — the exact failure the key exists to prevent.
+    WA_IDEMPOTENCY_FILE: path.join(DATA_DIR, 'whatsapp-idempotency.json'),
+  },
+  undefined,
+);
 supabase.loadEnvFiles(ROOT, paths);
 
 for (const d of [DATA_DIR, AUTH_DIR]) {

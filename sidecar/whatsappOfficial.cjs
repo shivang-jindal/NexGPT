@@ -55,14 +55,60 @@ function apiUrl(cfg, path) {
  * Creates a client. `fetchImpl` is injectable so the adapter can be tested
  * without network access; production uses globalThis.fetch.
  */
-function createClient(env, fetchImpl) {
+function createClient(env, fetchImpl, options = {}) {
   const cfg = configFromEnv(env);
   const fetcher = fetchImpl || ((url, init) => globalThis.fetch(url, init));
+  const fs = options.fs || require('node:fs');
+  const stateFile = options.stateFile || String(env.WA_IDEMPOTENCY_FILE || '');
+
+  // Idempotency must outlive a sidecar restart. An in-memory Map alone loses
+  // the record on restart, so a retry inside the 24h window would send a
+  // SECOND real message — exactly what the key is meant to prevent. The file
+  // is written atomically (temp + rename) and failures degrade to in-memory
+  // only rather than blocking a send.
   const recent = new Map(); // key -> { at, result }
+  if (stateFile) {
+    try {
+      const raw = fs.readFileSync(stateFile, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (v && Number.isFinite(v.at)) recent.set(k, v);
+        }
+      }
+    } catch {
+      /* no state yet, or unreadable — start empty */
+    }
+  }
+
+  function persist() {
+    if (!stateFile) return;
+    try {
+      const tmp = `${stateFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(recent)), 'utf8');
+      try {
+        fs.renameSync(tmp, stateFile);
+      } catch {
+        // Some Windows filesystems reject rename over an existing file.
+        fs.copyFileSync(tmp, stateFile);
+        fs.rmSync(tmp, { force: true });
+      }
+    } catch {
+      /* a persistence failure must not block a legitimate send */
+    }
+  }
+
   let lastSendAt = 0;
 
   function prune(now) {
-    for (const [k, v] of recent) if (now - v.at > IDEMPOTENCY_TTL_MS) recent.delete(k);
+    let changed = false;
+    for (const [k, v] of recent) {
+      if (now - v.at > IDEMPOTENCY_TTL_MS) {
+        recent.delete(k);
+        changed = true;
+      }
+    }
+    if (changed) persist();
   }
 
   async function graph(path, init = {}) {
@@ -210,6 +256,7 @@ function createClient(env, fetchImpl) {
       status: 'sent',
     };
     recent.set(key, { at: Date.now(), result });
+    persist();
     return result;
   }
 

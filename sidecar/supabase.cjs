@@ -7,7 +7,7 @@
  * the project permitted to touch a privileged key. It reads
  * `SUPABASE_SERVICE_ROLE_KEY` from `process.env`. That variable carries no
  * `VITE_` prefix, so Vite cannot inline it into the browser bundle, and
- * `vite.config.ts` denies `.env*` to the dev server filesystem.
+ * `vite.config.mts` denies `.env*` to the dev server filesystem.
  *
  * The service-role key **bypasses Row Level Security**. Any query issued with
  * it must therefore do its own authorisation. Prefer the publishable key plus

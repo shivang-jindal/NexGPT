@@ -374,7 +374,7 @@ development unless `VITE_SUPABASE_ENABLE_PROBE=true`.
   *because RLS is the authorisation boundary*. With RLS disabled, a publishable
   key is enough to read the entire database.
 - **The service-role key bypasses RLS.** It has no `VITE_` prefix so Vite
-  cannot inline it, and `vite.config.ts` denies `.env*` to the dev server's
+  cannot inline it, and `vite.config.mts` denies `.env*` to the dev server's
   filesystem route. It is read only by `sidecar/`.
 - Both layers **actively refuse a privileged key in a public variable**.
   `env.ts` rejects any `VITE_SUPABASE_PUBLISHABLE_KEY` that is not
