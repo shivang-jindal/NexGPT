@@ -40,6 +40,8 @@ import {
   useWorkOSStore,
   StatCard,
 } from './shared';
+import { TermsGate } from './modules/compliance/TermsGate';
+import { useTermsAcceptance } from './modules/compliance/useTermsAcceptance';
 import { BusinessOverviewPanel } from './modules/business/BusinessOverviewPanel';
 import { WorkflowsPanel } from './modules/business/WorkflowsPanel';
 import { OfficialMessagingPage } from './modules/whatsapp/pages/OfficialMessagingPage';
@@ -620,7 +622,7 @@ const CloudSyncHost: React.FC = () => {
 };
 
 function Shell() {
-  const { status } = useAuth();
+  const { status, user, signOut } = useAuth();
   const uid = useUid();
 
   // Rehydrate + persist the textile/wholesaler slice (inventory, WhatsApp, AI,
@@ -648,11 +650,28 @@ function Shell() {
     useWorkOSStore.getState().hydrate();
   }, [uid]);
 
+  // Terms & risk acceptance is a SECOND, independent gate. It intentionally sits
+  // above every route and both stores: a signed-in operator who has not accepted
+  // the current documents sees only this screen. The hook MUST be called before
+  // the auth returns below — hooks cannot be conditional, and moving this after
+  // an early return changes the hook count when the session resolves.
+  const terms = useTermsAcceptance(uid);
+
   // Nothing behind the gate renders until the session is resolved. Returning
   // early also guarantees the routes below never mount, so a page cannot read
   // store state that has not been attributed to a signed-in account.
   if (status === 'loading') return <AuthBootScreen />;
   if (status !== 'signed-in') return <SignInScreen />;
+  if (!uid || terms.checking || !terms.decision?.proceed) {
+    return (
+      <TermsGate
+        uid={uid ?? ''}
+        email={user?.email}
+        state={terms}
+        onSignOut={() => void signOut()}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-surface-soft">

@@ -37,6 +37,10 @@ import {
   getSupabaseBackendStatus,
   type SupabaseBackendStatus,
 } from '../whatsapp/backend';
+import { TypedConfirm } from '@/shared/components/TypedConfirm';
+import { CompliancePanel } from '@/modules/compliance/CompliancePanel';
+import { useTermsAcceptance } from '@/modules/compliance/useTermsAcceptance';
+import { useUid } from '@/modules/auth/authContext';
 
 /** One-click operations so the operator never opens a terminal. */
 const PRESETS: Array<{ id: string; label: string; command: string; args: string[]; blurb: string }> = [
@@ -66,6 +70,12 @@ const PRESETS: Array<{ id: string; label: string; command: string; args: string[
 export const SettingsPage: React.FC = () => {
   const wholesalers = useWorkOSWholesalerStore();
   const projects = useProjects();
+  const uid = useUid();
+  const terms = useTermsAcceptance(uid);
+  const [reviewingTerms, setReviewingTerms] = React.useState(false);
+
+  // Revoking here blocks the app immediately. The Shell's gate reads the same
+  // localStorage key; a same-tab change needs a reload to be re-evaluated.
 
   // Resolved once at mount: the env vars are inlined at build time, so they
   // cannot change without a restart.
@@ -297,6 +307,28 @@ export const SettingsPage: React.FC = () => {
           </button>
         </div>
       ) : null}
+
+      {/* -------- compliance -------- */}
+      <Panel className="mb-4">
+        <CompliancePanel
+          state={terms}
+          onReview={() => {
+            setReviewingTerms(true);
+            terms.revoke();
+            window.location.reload();
+          }}
+        />
+        {reviewingTerms && (
+          <p className="mt-3 text-xs text-ink-500">
+            Acceptance revoked. The terms gate will appear on the next screen.
+          </p>
+        )}
+        {!terms.decision?.proceed && (
+          <p className="mt-3 text-xs text-rose-300">
+            Access is currently blocked by the terms gate. Accept the current documents to continue.
+          </p>
+        )}
+      </Panel>
 
       {/* -------- backend -------- */}
       <Panel
@@ -583,28 +615,26 @@ SUPABASE_SERVICE_ROLE_KEY=...`}
       </Panel>
 
       {/* -------- reset -------- */}
-      <Panel title="Demo data" description="Restore the seeded catalogue in either domain.">
+      <Panel title="Demo data" description="Restore the seeded catalogue in either domain. This replaces current records.">
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
+          <TypedConfirm
+            label="Reset projects"
+            consequence="All current projects, tasks, requirements, blockers, findings and snapshots for this account are replaced with demo data. This cannot be undone."
+            phrase="RESET PROJECTS"
+            onConfirm={() => {
               projects.resetDemo();
               setNotice('Project demo data restored.');
             }}
-          >
-            Reset projects
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
+          />
+          <TypedConfirm
+            label="Reset inventory + WhatsApp"
+            consequence="All current stock, contacts, campaigns, message history and AI chat sessions for this account are replaced with demo data. This cannot be undone."
+            phrase="RESET WHOLESALER"
+            onConfirm={() => {
               wholesalers.resetWholesalerData();
               setNotice('Wholesaler demo data restored.');
             }}
-          >
-            Reset inventory + WhatsApp
-          </Button>
+          />
         </div>
       </Panel>
 
