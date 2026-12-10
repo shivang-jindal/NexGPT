@@ -25,12 +25,12 @@
     "test:uploads": "node scripts/test-uploads.mjs",
     "test:backup": "node scripts/test-backup-restore.mjs",
     "test:pilot": "node scripts/test-pilot-workflow.mjs",
-    "test": "npm run test:tracked && npm run test:uploads && npm run test:backup && npm run test:pilot && npm run test:rules && npm run test:rules:negative && npm run test:rules:vscode && npm run test:rules:wildcard && npm run test:sync:policy && npm run test:config && npm run test:scanner && npm run test:secrets && npm run test:auth:token && npm run test:autoreply && npm run test:desktop && npm run test:sidecar && npm run test:electron && npm run test:scope && npm run test:guard && npm run test:scanners && npm run test:a11y && npm run test:tabs && npm run test:render && npm run check:claims && npm run test:business && npm run test:permissions && npm run test:workflows && npm run test:wa:official && npm run test:terms",
+    "test": "npm run test:tracked && npm run test:uploads && npm run test:backup && npm run test:pilot && npm run test:rules && npm run test:rules:negative && npm run test:rules:vscode && npm run test:rules:wildcard && npm run test:sync:policy && npm run test:config && npm run test:scanner && npm run test:secrets && npm run test:auth:token && npm run test:autoreply && npm run test:desktop && npm run test:sidecar && npm run test:electron && npm run test:scope && npm run test:guard && npm run test:scanners && npm run test:a11y && npm run test:tabs && npm run test:render && npm run check:claims && npm run test:business && npm run test:permissions && npm run test:workflows && npm run test:wa:official && npm run test:terms && npm run test:safety",
     "test:rules": "node scripts/validate-rules.mjs",
     "test:rules:negative": "node scripts/test-validator.mjs",
     "test:uploads:client": "node scripts/test-upload-client.mjs",
     "test:uploads:api": "node scripts/test-upload-endpoint.mjs",
-    "test:all": "npm run test:tracked && npm run test:uploads && npm run test:backup && npm run test:pilot && npm run test:rules && npm run test:rules:negative && npm run test:rules:vscode && npm run test:rules:wildcard && npm run test:sync:policy && npm run test:config && npm run test:scanner && npm run test:secrets && npm run test:auth:token && npm run test:uploads:api && npm run test:uploads:client && npm run test:auth:enforced && npm run test:autoreply && npm run test:desktop && npm run test:sidecar && npm run test:electron && npm run test:scope && npm run test:guard && npm run test:scanners && npm run test:a11y && npm run test:tabs && npm run test:render && npm run check:claims && npm run test:business && npm run test:permissions && npm run test:workflows && npm run test:wa:official && npm run test:terms",
+    "test:all": "npm run test:tracked && npm run test:uploads && npm run test:backup && npm run test:pilot && npm run test:rules && npm run test:rules:negative && npm run test:rules:vscode && npm run test:rules:wildcard && npm run test:sync:policy && npm run test:config && npm run test:scanner && npm run test:secrets && npm run test:auth:token && npm run test:uploads:api && npm run test:uploads:client && npm run test:auth:enforced && npm run test:autoreply && npm run test:desktop && npm run test:sidecar && npm run test:electron && npm run test:scope && npm run test:guard && npm run test:scanners && npm run test:a11y && npm run test:tabs && npm run test:render && npm run check:claims && npm run test:business && npm run test:permissions && npm run test:workflows && npm run test:wa:official && npm run test:terms && npm run test:safety",
     "test:sync:policy": "node scripts/test-sync-policy.mjs",
     "test:config": "node scripts/test-firebase-config.mjs",
     "test:rules:vscode": "node scripts/test-rules-vs-code.mjs",
@@ -62,7 +62,8 @@
     "test:permissions": "node scripts/test-permissions.mjs",
     "test:workflows": "node scripts/test-workflows.mjs",
     "test:wa:official": "node scripts/test-whatsapp-official.mjs",
-    "test:terms": "node scripts/test-terms.mjs"
+    "test:terms": "node scripts/test-terms.mjs",
+    "test:safety": "node scripts/test-safety-ui.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",

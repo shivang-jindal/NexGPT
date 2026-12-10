@@ -9,6 +9,11 @@
 import * as React from 'react';
 import { Button, Input } from '@/shared/components/ui';
 
+/** Exact-match check, exported so it can be tested without a browser. */
+export function confirmationMatches(typed: string, phrase: string): boolean {
+  return typed === phrase;
+}
+
 export interface TypedConfirmProps {
   /** The destructive action label shown to the user. */
   label: string;
@@ -22,7 +27,7 @@ export interface TypedConfirmProps {
 export const TypedConfirm: React.FC<TypedConfirmProps> = ({ label, consequence, phrase, onConfirm }) => {
   const [open, setOpen] = React.useState(false);
   const [typed, setTyped] = React.useState('');
-  const matches = typed === phrase;
+  const matches = confirmationMatches(typed, phrase);
 
   const close = () => {
     setOpen(false);
