@@ -1,0 +1,26 @@
+NexGPT Operations - Local-First Wholesale Operations Desktop App
+
+Copyright (c) 2026 Nex Product Company
+
+This software is provided under a proprietary license for evaluation and pilot purposes.
+The source code is available for review but not for redistribution or commercial use
+without explicit written permission.
+
+For licensing inquiries, contact: ops@nex.example
+
+---
+
+THIRD-PARTY NOTICES
+
+This software includes the following third-party components:
+
+- Electron (MIT License) - https://github.com/electron/electron
+- React (MIT License) - https://github.com/facebook/react
+- Zustand (MIT License) - https://github.com/pmndrs/zustand
+- Vite (MIT License) - https://github.com/vitejs/vite
+- TypeScript (Apache-2.0 License) - https://github.com/microsoft/TypeScript
+- Vitest (MIT License) - https://github.com/vitest-dev/vitest
+- electron-builder (MIT License) - https://github.com/electron-userland/electron-builder
+- electron-updater (MIT License) - https://github.com/electron-userland/electron-builder
+
+All third-party licenses are available in their respective repositories.
