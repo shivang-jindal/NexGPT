@@ -34,6 +34,9 @@ npm run pack:desktop     # Windows NSIS installer + portable exe in release/
 npm run pack:dir         # unpacked directory, no installer
 ```
 
+Packaging icons are generated deterministically from the same design as the PWA icon. If you
+change the icon source, regenerate them with `npm run generate:icons`.
+
 ## Verify it
 
 ```bash

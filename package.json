@@ -16,6 +16,7 @@
     "test:pilot": "vitest run tests/pilot.acceptance.test.ts",
     "test:coverage": "vitest run --coverage",
     "scan:secrets": "node scripts/scan-secrets.mjs",
+    "generate:icons": "node scripts/generate-icons.mjs",
     "verify": "npm run typecheck && npm run lint && npm test && npm run build && npm run scan:secrets",
     "start:desktop": "npm run build && electron .",
     "pack:desktop": "npm run build && electron-builder --win --x64",
