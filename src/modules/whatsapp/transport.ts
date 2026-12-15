@@ -76,9 +76,13 @@ export function openExternal(url: string): boolean {
  * Consent-checked: if `optedIn` is false the message is not sent and
  * `notOptedIn` is set on the result. Dry-run mode logs without opening a link.
  *
- * Always returns `ok: true` when a usable link was produced: the message is
- * handed to WhatsApp successfully. It is a *user-initiated* send, which is why
- * the UI frames it as "review and send" rather than "sent".
+ * `ok` reflects whether the link was actually opened. It used to be `true`
+ * whenever a usable URL was built, even when `window.open` returned null
+ * because a popup blocker stopped it. The campaign runner treats `ok` as
+ * "handed to WhatsApp", so a blocked popup was recorded as a sent message
+ * that no customer ever received. `openUrl` is still returned in that case so
+ * the UI can offer the link for a manual retry. It remains a *user-initiated*
+ * send, which is why the UI frames it as "review and send" rather than "sent".
  */
 export function sendViaDeepLink(
   phone: string,
@@ -117,12 +121,14 @@ export function sendViaDeepLink(
   }
   const opened = openExternal(url);
   return {
-    ok: true,
+    // False when the popup was blocked: nothing was handed to WhatsApp, so it
+    // must not be recorded as sent.
+    ok: opened,
     transport: 'deep-link',
     openUrl: url,
     error: opened
       ? undefined
-      : 'Your browser blocked the pop-up. Allow pop-ups for this site, or copy the message manually.',
+      : 'Your browser blocked the pop-up. Allow pop-ups for this site, then retry, or copy the message manually.',
   };
 }
 

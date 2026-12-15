@@ -50,7 +50,10 @@ export function useTermsAcceptance(uid: string | null): TermsAcceptanceState {
 
     // A version change while the app is open must immediately revoke access.
     const onStorage = (e: StorageEvent) => {
-      if (e.key && e.key.endsWith(KEY)) setRaw(e.newValue);
+      // Scoped keys are `${KEY}:u_<uid>`, so the base key is a PREFIX, not a
+      // suffix. `endsWith` never matched and revocation in another tab was
+      // silently ignored.
+      if (e.key && e.key.startsWith(KEY)) setRaw(e.newValue);
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);

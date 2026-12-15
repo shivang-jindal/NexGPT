@@ -53,7 +53,16 @@ export async function call<T>(
       headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     });
     const text = await res.text();
-    const body = text ? JSON.parse(text) : {};
+    // Guarded: a half-written or non-JSON response must not surface as a
+    // SyntaxError that hides the actual HTTP status.
+    let body: { error?: string; [k: string]: unknown } = {};
+    if (text) {
+      try {
+        body = JSON.parse(text) as typeof body;
+      } catch {
+        body = { error: text.slice(0, 200) };
+      }
+    }
     if (!res.ok) {
       // Surface the bridge's own message; it is far more useful than the status.
       throw new Error(body?.error ?? `Bridge returned HTTP ${res.status}.`);

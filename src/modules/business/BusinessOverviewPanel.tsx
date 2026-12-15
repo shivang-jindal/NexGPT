@@ -34,41 +34,46 @@ const KIND_ICON = {
 } as const;
 
 export const BusinessOverviewPanel: React.FC<{ projectId?: string | null }> = ({ projectId }) => {
-  const projectStore = useWorkOSStore();
-  const wholesaler = useWorkOSWholesalerStore();
+  // Individual selectors rather than `useStore()`: subscribing to the whole
+  // store re-renders this panel on every unrelated change, including each toast.
+  const projects = useWorkOSStore((s) => s.projects);
+  const tasks = useWorkOSStore((s) => s.tasks);
+  const blockers = useWorkOSStore((s) => s.blockers);
+  const findings = useWorkOSStore((s) => s.findings);
+  const decisions = useWorkOSStore((s) => s.decisions);
+  const insights = useWorkOSStore((s) => s.insights);
+  const timelineEvents = useWorkOSStore((s) => s.timelineEvents);
+  const stockItems = useWorkOSWholesalerStore((s) => s.stockItems);
+  const campaigns = useWorkOSWholesalerStore((s) => s.whatsappCampaigns);
+  const messages = useWorkOSWholesalerStore((s) => s.whatsappMessageLogs);
 
   const overview = React.useMemo<BusinessOverview>(
     () =>
       selectBusinessOverview({
-        projects: projectStore.projects,
-        tasks: projectStore.tasks,
-        blockers: projectStore.blockers,
-        findings: projectStore.findings,
-        decisions: projectStore.decisions ?? [],
-        insights: projectStore.insights,
-        timelineEvents: projectStore.timelineEvents,
-        stockItems: wholesaler.stockItems,
-        campaigns: wholesaler.whatsappCampaigns,
-        messages: wholesaler.whatsappMessageLogs,
+        projects,
+        tasks,
+        blockers,
+        findings,
+        decisions: decisions ?? [],
+        insights,
+        timelineEvents,
+        stockItems,
+        campaigns,
+        messages,
         projectId,
       }),
-    [
-      projectId,
-      projectStore.projects,
-      projectStore.tasks,
-      projectStore.blockers,
-      projectStore.findings,
-      projectStore.decisions,
-      projectStore.insights,
-      projectStore.timelineEvents,
-      wholesaler.stockItems,
-      wholesaler.whatsappCampaigns,
-      wholesaler.whatsappMessageLogs,
-    ],
+    [projectId, projects, tasks, blockers, findings, decisions, insights, timelineEvents, stockItems, campaigns, messages],
   );
 
-  const { outstanding, inventory, communications, operations, sales, recentlyCompleted, insights } =
-    overview;
+  const {
+    outstanding,
+    inventory,
+    communications,
+    operations,
+    sales,
+    recentlyCompleted,
+    insights: insightCards,
+  } = overview;
 
   return (
     <section className="mt-8 space-y-4" aria-label="Business overview">
@@ -208,11 +213,11 @@ export const BusinessOverviewPanel: React.FC<{ projectId?: string | null }> = ({
           <h3 className="flex items-center gap-2 text-sm font-semibold text-ink-900">
             <Sparkles className="h-4 w-4" /> AI insights with supporting records
           </h3>
-          {insights.length === 0 ? (
+          {insightCards.length === 0 ? (
             <p className="mt-4 text-sm text-ink-500">No insights recorded yet.</p>
           ) : (
             <ul className="mt-3 space-y-2">
-              {insights.slice(0, 5).map((c) => (
+              {insightCards.slice(0, 5).map((c) => (
                 <li key={c.insight.id} className="rounded-lg border border-white/10 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-sm font-medium text-ink-900">{c.insight.title}</span>

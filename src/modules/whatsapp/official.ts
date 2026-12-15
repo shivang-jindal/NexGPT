@@ -60,7 +60,11 @@ export interface OfficialSendInput {
   to: string;
   templateName: string;
   language?: string;
-  components?: unknown[];
+  /**
+   * The template definition, so the sidecar can build Meta's body parameters
+   * from `values`. Without it the send goes out with no parameters at all.
+   */
+  template?: OfficialTemplate;
   values?: Record<string, string>;
   dryRun: boolean;
   /** Must be true and approved through checkAction before calling. */
@@ -83,15 +87,24 @@ export async function sendOfficial(input: OfficialSendInput) {
   );
 }
 
-/** Merge Meta delivery events into the local message log by message id. */
-export function applyDeliveryEvents(
-  log: Array<{ id: string; status: string; messageId?: string }>,
-  events: Array<{ messageId: string; status: string; at: string }>,
-) {
-  const byId = new Map(log.map((m) => [m.messageId ?? m.id, m]));
+/**
+ * Merge Meta delivery events into the local message log by message id.
+ *
+ * Returns a NEW array: the previous version mutated the caller's objects in
+ * place, so a React component holding the old reference saw no change and a
+ * caller comparing before/after saw the same array. Later events win, which is
+ * correct because Meta reports sent -> delivered -> read in order.
+ */
+export function applyDeliveryEvents<T extends { id: string; status: string; messageId?: string }>(
+  log: readonly T[],
+  events: readonly { messageId: string; status: string; at: string }[],
+): T[] {
+  const index = new Map<string, number>();
+  log.forEach((m, i) => index.set(m.messageId ?? m.id, i));
+  const next = [...log];
   for (const e of events) {
-    const target = byId.get(e.messageId);
-    if (target) target.status = e.status;
+    const i = index.get(e.messageId);
+    if (i !== undefined) next[i] = { ...next[i], status: e.status };
   }
-  return log;
+  return next;
 }

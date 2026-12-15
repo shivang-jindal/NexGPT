@@ -157,6 +157,41 @@ function createClient(env, fetchImpl, options = {}) {
     }));
   }
 
+  /** Placeholders in the template body that have no non-empty supplied value. */
+  function missingValues(template, values) {
+    const missing = new Set();
+    for (const c of (template && template.components) || []) {
+      if (c.type !== 'BODY' || typeof c.text !== 'string') continue;
+      for (const m of c.text.matchAll(/\{\{(\d+)\}\}/g)) {
+        const v = values && values[m[1]];
+        if (v === undefined || String(v).trim() === '') missing.add(m[1]);
+      }
+    }
+    return [...missing].sort((a, b) => Number(a) - Number(b));
+  }
+
+  /**
+   * Meta send-payload components derived from the template definition.
+   *
+   * The compose screen collected values but they were only ever used for the
+   * dry-run preview: a real send went out with no parameters at all, so Meta
+   * either rejected it or the customer received the template with empty slots.
+   * `type: 'body'` is lowercase here because that is what the send API expects,
+   * even though the template definition uses `BODY`.
+   */
+  function componentsFor(template, values) {
+    const out = [];
+    for (const c of (template && template.components) || []) {
+      if (c.type !== 'BODY' || typeof c.text !== 'string') continue;
+      const parameters = [...c.text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => ({
+        type: 'text',
+        text: String(values && values[m[1]] !== undefined ? values[m[1]] : ''),
+      }));
+      if (parameters.length) out.push({ type: 'body', parameters });
+    }
+    return out;
+  }
+
   /**
    * Build a preview of a template message without sending it. Uses only real
    * template components and caller-supplied values — no invented content.
@@ -220,7 +255,24 @@ function createClient(env, fetchImpl, options = {}) {
       throw err;
     }
 
-    const key = String(input.idempotencyKey || `${to}:${templateName}:${input.body || ''}`);
+    // Components come from the template definition plus the operator's values.
+    // Refuse rather than send a template with empty placeholders: Meta accepts
+    // the request in some cases and the customer receives "Hi , your order ".
+    const components =
+      input.components ??
+      (input.template ? componentsFor(input.template, input.values) : undefined);
+    if (input.template) {
+      const missing = missingValues(input.template, input.values);
+      if (missing.length) {
+        const err = new Error(
+          `Template placeholders have no value: ${missing.join(', ')}. Fill them in before sending.`,
+        );
+        err.code = 'TEMPLATE_VALUES_REQUIRED';
+        throw err;
+      }
+    }
+
+    const key = String(input.idempotencyKey || `${to}:${templateName}:${JSON.stringify(components ?? [])}`);
     const now = Date.now();
     prune(now);
     if (recent.has(key)) return { ...recent.get(key).result, idempotent: true };
@@ -232,12 +284,12 @@ function createClient(env, fetchImpl, options = {}) {
       template: {
         name: templateName,
         language: { code: String(input.language || 'en') },
-        ...(input.components ? { components: input.components } : {}),
+        ...(components && components.length ? { components } : {}),
       },
     };
 
     if (input.dryRun === true) {
-      return { ok: true, dryRun: true, preview: preview({ components: input.components || [] }, input.values), payload };
+      return { ok: true, dryRun: true, preview: preview(input.template ?? { components: components || [] }, input.values), payload };
     }
 
     const wait = MIN_SEND_INTERVAL_MS - (now - lastSendAt);
@@ -262,18 +314,30 @@ function createClient(env, fetchImpl, options = {}) {
 
   /**
    * Normalise a Meta webhook payload into delivery-status events.
-   * Only statuses Meta actually reports are emitted.
+   *
+   * Meta's documented shape puts statuses directly on the change value:
+   *
+   *   entry[].changes[].value.statuses[] = { id, status, timestamp, recipient_id }
+   *
+   * The first version of this parser looked for `value.messages[].statuses` with
+   * `message.type === 'status'`, which does not exist in any real payload. Its test
+   * used that same invented shape, so it passed while the feature could never fire
+   * on live traffic. Only documented fields are read now, and the test uses a real
+   * captured shape.
    */
   function deliveryEvents(payload) {
     const events = [];
     for (const entry of (payload && payload.entry) || []) {
       for (const change of entry.changes || []) {
         if (change.field !== 'messages') continue;
-        for (const m of (change.value && change.value.messages) || []) {
-          if (m.type !== 'status' || !m.statuses) continue;
-          for (const s of m.statuses) {
-            events.push({ messageId: s.id, status: s.status, at: s.timestamp, recipient: s.recipient_id });
-          }
+        for (const s of (change.value && change.value.statuses) || []) {
+          if (!s || !s.id || !s.status) continue;
+          events.push({
+            messageId: s.id,
+            status: s.status,
+            at: s.timestamp,
+            recipient: s.recipient_id,
+          });
         }
       }
     }

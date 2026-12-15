@@ -99,3 +99,6 @@ Thumbs.db
 # run restores from it and deletes it. Never commit one: it would be a stale copy
 # of an authorisation file, and a stale authorisation file is worse than none.
 *.nexgpt-test-backup
+
+# Scratch output from test runs (idempotency dirs, node compile cache).
+.test-tmp/

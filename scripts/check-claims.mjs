@@ -180,6 +180,37 @@ function verifyCheck(title, raw, manualMarker) {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 2b. the type check must actually check something                            */
+/* -------------------------------------------------------------------------- */
+
+console.log('\n=== the typecheck command is project-aware ===');
+
+{
+  /*
+   * The root tsconfig has `files: []` and only project references, so a bare
+   * `tsc --noEmit` compiles ZERO files and exits 0 no matter what is wrong.
+   * That happened: a duplicate identifier shipped past `tsc --noEmit` and was
+   * only caught by the bundler. `tsc -b` (references) or `tsc -p <config>`
+   * actually loads the projects.
+   */
+  const checksNothing = (cmd) => /(^|&&\s*)tsc\s+--noEmit(\s|$)/.test(cmd) && !/\s-b\b|\s-p\s/.test(cmd);
+
+  for (const name of ['typecheck', 'build']) {
+    const cmd = scripts[name] || '';
+    ok(`${name} invokes tsc`, /\btsc\b/.test(cmd), cmd.slice(0, 80));
+    ok(
+      `${name} does not use a bare root tsc --noEmit`,
+      !checksNothing(cmd),
+      'the root tsconfig has files: [], so this checks nothing and always passes',
+    );
+  }
+
+  ok('the trap is detected in the old command', checksNothing('npm run guard:env && tsc --noEmit && vite build'));
+  ok('tsc -b is accepted', !checksNothing('tsc -b'));
+  ok('tsc -p is accepted', !checksNothing('tsc -p tsconfig.app.json --noEmit'));
+}
+
+/* -------------------------------------------------------------------------- */
 /* 3. negative conclusions need a control or a hedge                          */
 /* -------------------------------------------------------------------------- */
 

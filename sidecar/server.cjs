@@ -921,6 +921,8 @@ app.post('/api/whatsapp-official/send', async (req, res) => {
       templateName: b.templateName,
       language: b.language,
       components: b.components,
+      // The template definition lets the adapter build body parameters from values.
+      template: b.template,
       values: b.values,
       dryRun: b.dryRun === true,
       approved: b.approved === true,
@@ -928,7 +930,7 @@ app.post('/api/whatsapp-official/send', async (req, res) => {
     });
     res.json({ ok: true, ...result });
   } catch (err) {
-    const statusCode = err.code === 'APPROVAL_REQUIRED' || err.code === 'INVALID_RECIPIENT' || err.code === 'TEMPLATE_REQUIRED'
+    const statusCode = ['APPROVAL_REQUIRED', 'INVALID_RECIPIENT', 'TEMPLATE_REQUIRED', 'TEMPLATE_VALUES_REQUIRED'].includes(err.code)
       ? 400
       : 502;
     res.status(statusCode).json({ ok: false, code: err.code, error: err.message });
@@ -997,22 +999,54 @@ app.post('/send', async (req, res) => {
   }
 });
 
+/** WhatsApp bans numbers that blast messages. The server owns the floor. */
+const BULK_MIN_DELAY_MS = 1000;
+const BULK_MAX_RECIPIENTS = 200;
+
 app.post('/send-bulk', async (req, res) => {
   const { recipients, message, delayMs = 1500 } = req.body ?? {};
   if (!Array.isArray(recipients) || recipients.length === 0) {
     return res.status(400).json({ ok: false, error: '`recipients` must be a non-empty array.' });
   }
+  // A caller-controlled batch size is a denial-of-service and a ban risk.
+  if (recipients.length > BULK_MAX_RECIPIENTS) {
+    return res.status(400).json({
+      ok: false,
+      error: `Too many recipients in one request (${recipients.length}). Maximum is ${BULK_MAX_RECIPIENTS}.`,
+    });
+  }
+
+  // Checked once, up front. Previously this dereferenced `client.sendMessage`
+  // directly, so with no linked account every recipient failed with a
+  // confusing TypeError instead of one clear answer.
+  const c = client;
+  if (!c || c.state !== 'CONNECTED') {
+    return res.status(409).json({
+      ok: false,
+      error: `WhatsApp is not connected yet (state: ${state}). Scan the QR first.`,
+    });
+  }
+
+  // Clamp: a request that asks for 0 ms would send as fast as the loop allows.
+  const parsedDelay = Number(delayMs);
+  const safeDelay = Number.isFinite(parsedDelay)
+    ? Math.min(60_000, Math.max(BULK_MIN_DELAY_MS, parsedDelay))
+    : 1500;
+
   const results = [];
   for (const r of recipients) {
     try {
       const digits = String(r.phone ?? '').replace(/\D/g, '');
-      const jid = digits.includes('@') ? digits : `${digits}@c.us`;
-      const sent = await client.sendMessage(jid, String(r.message ?? message ?? ''));
+      if (digits.length < 8 || digits.length > 15) {
+        throw new Error('Recipient is not a valid E.164 phone number.');
+      }
+      const jid = `${digits}@c.us`;
+      const sent = await c.sendMessage(jid, String(r.message ?? message ?? ''));
       results.push({ phone: r.phone, ok: true, id: sent?.id?._serialized ?? null });
     } catch (err) {
       results.push({ phone: r.phone, ok: false, error: err?.message ?? 'Send failed.' });
     }
-    if (delayMs > 0) await new Promise((r2) => setTimeout(r2, delayMs));
+    await new Promise((r2) => setTimeout(r2, safeDelay));
   }
   res.json({
     ok: results.every((x) => x.ok),

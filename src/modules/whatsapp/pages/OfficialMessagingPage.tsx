@@ -60,10 +60,13 @@ export const OfficialMessagingPage: React.FC = () => {
         to,
         templateName: selected,
         language: template?.language || 'en',
+        // The template definition travels with the send so the sidecar can
+        // build Meta's body parameters from the values below.
+        template,
         values,
         dryRun,
         approved,
-        idempotencyKey: `${to}:${selected}:${Date.now()}`,
+        idempotencyKey: `${to}:${selected}:${JSON.stringify(values)}`,
       });
       if (!r.ok) {
         setMessage(r.error ?? 'Send refused.');

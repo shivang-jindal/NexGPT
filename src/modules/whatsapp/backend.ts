@@ -46,7 +46,17 @@ async function call<T>(
       headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     });
     const text = await res.text();
-    const body = text ? JSON.parse(text) : {};
+    // A crashed sidecar or a proxy can return HTML or a truncated body. Parsing
+    // that unguarded surfaced "Unexpected token '<'" instead of the real HTTP
+    // status, which is the one thing worth knowing.
+    let body: { error?: string; [k: string]: unknown } = {};
+    if (text) {
+      try {
+        body = JSON.parse(text) as typeof body;
+      } catch {
+        body = { error: text.slice(0, 200) };
+      }
+    }
     if (!res.ok) throw new Error(body?.error ?? `Backend returned HTTP ${res.status}.`);
     return body as T;
   } finally {

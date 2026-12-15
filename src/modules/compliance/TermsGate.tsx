@@ -11,7 +11,9 @@ import { Badge, Button } from '@/shared/components/ui';
 import { TERMS_DOCUMENTS, TERMS_VERSION, type GateDecision } from './terms';
 import type { TermsAcceptanceState } from './useTermsAcceptance';
 
-const REASON_TEXT: Record<Exclude<GateDecision['reason'], never> | 'none', string> = {
+type RejectionReason = Extract<GateDecision, { proceed: false }>['reason'];
+
+const REASON_TEXT: Record<RejectionReason, string> = {
   none: 'You have not accepted these terms yet.',
   stale: 'The terms have changed since you last accepted them. Please review and accept the current version.',
   corrupt: 'Your saved acceptance could not be verified. Please accept again.',
