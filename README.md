@@ -20,6 +20,8 @@ npm install
 npm run dev          # Vite dev server + HMR on :5174
 npm run sidecar      # backend on :3199 (serves dist/ in production mode)
 npm run desktop      # Electron shell against the dev server
+
+npm run check        # one command for the whole gate: typecheck + every test suite
 ```
 
 Open <http://127.0.0.1:3199> to use the built UI without Electron.

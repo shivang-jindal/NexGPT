@@ -11,6 +11,7 @@
     "build": "node scripts/guard-env.mjs production && tsc -b && vite build && node scripts/scan-dist-secrets.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b --force",
+    "check": "npm run typecheck && npm test",
     "sidecar": "node sidecar/server.cjs",
     "dev:all": "node scripts/dev-all.cjs",
     "icon": "node scripts/make-icon.mjs",
