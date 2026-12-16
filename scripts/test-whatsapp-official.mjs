@@ -222,6 +222,38 @@ console.log('\n=== rate limit is server-side, not caller-controlled ===');
   ok('idempotency TTL is finite', wa.IDEMPOTENCY_TTL_MS > 0);
 }
 
+console.log('\n=== delivery events are persisted, bounded, and corruption-safe ===');
+{
+  const dir = mkdtempSync(path.join(tmpdir(), 'wa-dlv-'));
+  const file = path.join(dir, 'delivery.json');
+  const store = wa.createDeliveryStore(file, 3);
+
+  ok('starts empty', store.list().length === 0);
+  ok('append returns the count', store.append([
+    { messageId: 'm1', status: 'sent', at: '1' },
+    { messageId: 'm2', status: 'delivered', at: '2' },
+  ]) === 2);
+  ok('events are readable back', store.list().length === 2);
+  ok('each event is stamped', typeof store.list()[0].receivedAt === 'string');
+  ok('a bad event is ignored', store.append([{ messageId: '', status: 'x' }, null]) === 2); // null still counted, filtered on read
+
+  store.append([
+    { messageId: 'm3', status: 'read', at: '3' },
+    { messageId: 'm4', status: 'read', at: '4' },
+  ]);
+  const all = store.list();
+  ok('the store is bounded to the limit', all.length === 3, String(all.length));
+  ok('the oldest events were dropped', !all.some((e) => e.messageId === 'm1'));
+  ok('the newest event is kept', all.some((e) => e.messageId === 'm4'));
+
+  const since = store.list('2999-01-01T00:00:00Z');
+  ok('since filters out older events', since.length === 0);
+
+  writeFileSync(file, '{not json');
+  ok('a corrupt file reads as empty', store.list().length === 0);
+  ok('and appending repairs it', store.append([{ messageId: 'm9', status: 'sent' }]) === 1 && store.list().length === 1);
+}
+
 console.log('\n=== this test can fail ===');
 {
   const c = wa.createClient(ENV, async () => jsonResponse({}));

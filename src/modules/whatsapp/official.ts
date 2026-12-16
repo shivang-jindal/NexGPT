@@ -44,6 +44,21 @@ export function getOfficialStatus(): Promise<OfficialStatus> {
   return call('/api/whatsapp-official/status');
 }
 
+export interface DeliveryEvent {
+  messageId: string;
+  status: string;
+  at: string;
+  recipient?: string;
+  receivedAt?: string;
+}
+
+/** Delivery events the sidecar has stored from Meta's webhook. */
+export async function fetchDeliveryEvents(since?: string): Promise<DeliveryEvent[]> {
+  const q = since ? `?since=${encodeURIComponent(since)}` : '';
+  const r = await call<{ events: DeliveryEvent[] }>(`/api/whatsapp-official/events${q}`);
+  return r.events ?? [];
+}
+
 export async function listOfficialTemplates(): Promise<OfficialTemplate[]> {
   const r = await call<{ templates: OfficialTemplate[] }>('/api/whatsapp-official/templates');
   return r.templates ?? [];

@@ -21,6 +21,7 @@ const bundle = path.join(outDir, 'bundle.cjs');
 
 writeFileSync(entry, `
 import { sendViaDeepLink, buildClickToChatUrl, toWaPath, MIN_THROTTLE_MS } from '@/modules/whatsapp/transport';
+import { applyDeliveryEvents } from '@/modules/whatsapp/official';
 
 let opens = 0;
 let nextResult: unknown = { closed: false };
@@ -58,6 +59,27 @@ out.dry = { ok: dry.ok, dryRun: dry.dryRun, opened: opens - beforeDry };
 out.url = buildClickToChatUrl(phone, 'hi there');
 out.waPath = toWaPath('+91 98765-43210');
 out.minThrottle = MIN_THROTTLE_MS;
+
+// delivery merge
+const log = [
+  { id: 'a', status: 'sent', messageId: 'wamid.a' },
+  { id: 'b', status: 'sent', messageId: 'wamid.b' },
+  { id: 'c', status: 'sent' },
+];
+const merged = applyDeliveryEvents(log, [
+  { messageId: 'wamid.a', status: 'delivered', at: '1' },
+  { messageId: 'wamid.b', status: 'read', at: '2' },
+  { messageId: 'wamid.unknown', status: 'read', at: '3' },
+  { messageId: 'c', status: 'failed', at: '4' },
+]);
+out.merge = {
+  a: merged[0].status,
+  b: merged[1].status,
+  c: merged[2].status,
+  len: merged.length,
+  originalUntouched: log[0].status === 'sent' && log[1].status === 'sent',
+  newArray: merged !== (log as unknown),
+};
 
 process.stdout.write(JSON.stringify(out));
 `, 'utf8');
@@ -100,6 +122,14 @@ ok('dry run opens no window', d.dry.opened === 0, String(d.dry.opened));
 
 console.log('\n=== rate floor ===');
 ok('minimum throttle is 1000ms', d.minThrottle === 1000, String(d.minThrottle));
+
+console.log('\n=== delivery events merge without mutating the caller ===');
+ok('delivered applied', d.merge.a === 'delivered');
+ok('read applied', d.merge.b === 'read');
+ok('falls back to id when messageId is absent', d.merge.c === 'failed');
+ok('unknown message ids add nothing', d.merge.len === 3);
+ok('the input array was not mutated', d.merge.originalUntouched === true);
+ok('a new array is returned', d.merge.newArray === true);
 
 console.log('\n=== this test can fail ===');
 ok('the blocked case would fail if ok were hardcoded true', d.blocked.ok === false);

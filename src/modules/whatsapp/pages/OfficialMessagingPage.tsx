@@ -13,6 +13,7 @@ import {
   listOfficialTemplates,
   previewOfficial,
   sendOfficial,
+  fetchDeliveryEvents,
   applyDeliveryEvents,
   type OfficialStatus,
   type OfficialTemplate,
@@ -22,6 +23,8 @@ import { useWorkOSWholesalerStore } from '@/store/workosStore';
 
 export const OfficialMessagingPage: React.FC = () => {
   const messages = useWorkOSWholesalerStore((s) => s.whatsappMessageLogs);
+  const addMessageLog = useWorkOSWholesalerStore((s) => s.addMessageLog);
+  const updateMessageLog = useWorkOSWholesalerStore((s) => s.updateMessageLog);
   const [status, setStatus] = React.useState<OfficialStatus | null>(null);
   const [templates, setTemplates] = React.useState<OfficialTemplate[]>([]);
   const [selected, setSelected] = React.useState('');
@@ -52,6 +55,37 @@ export const OfficialMessagingPage: React.FC = () => {
     }
   };
 
+  /**
+   * Pulls Meta's stored delivery statuses and merges them into the local log.
+   *
+   * The merge is by `messageId`; `applyDeliveryEvents` returns a new array, so
+   * only the rows that actually changed are written back to the store.
+   */
+  const syncStatuses = async () => {
+    setBusy(true);
+    setMessage('');
+    try {
+      const events = await fetchDeliveryEvents();
+      const merged = applyDeliveryEvents(messages, events);
+      let changed = 0;
+      merged.forEach((m, i) => {
+        if (m !== messages[i]) {
+          updateMessageLog(m.id, { status: m.status });
+          changed++;
+        }
+      });
+      setMessage(
+        events.length === 0
+          ? 'No delivery events recorded yet.'
+          : `Applied ${events.length} event(s); ${changed} message(s) updated.`,
+      );
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const doSend = async (dryRun: boolean) => {
     setBusy(true);
     setMessage('');
@@ -73,6 +107,15 @@ export const OfficialMessagingPage: React.FC = () => {
       } else if (r.dryRun) {
         setMessage('Dry run complete — no message sent.');
       } else {
+        // Record the send so Meta's later delivered/read webhook events have
+        // something to update. Without this the status feed had no matching row.
+        addMessageLog({
+          phone: to,
+          body: preview || `Template: ${selected}`,
+          direction: 'outbound',
+          status: 'sent',
+          messageId: r.messageId ?? undefined,
+        });
         setMessage(`Sent. Message id: ${r.messageId ?? 'unknown'}`);
       }
     } catch (err) {
@@ -166,6 +209,9 @@ export const OfficialMessagingPage: React.FC = () => {
           </Button>
           <Button size="sm" loading={busy} onClick={() => void doSend(false)} disabled={!selected || !to || !approved}>
             Send via official API
+          </Button>
+          <Button size="sm" variant="outline" loading={busy} onClick={() => void syncStatuses()}>
+            Sync delivery status
           </Button>
         </div>
 

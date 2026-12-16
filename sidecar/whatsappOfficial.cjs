@@ -347,4 +347,73 @@ function createClient(env, fetchImpl, options = {}) {
   return { config: status(cfg, ['token', 'phoneId', 'businessId', 'verifyToken']), verifyWebhook, listTemplates, preview, sendTemplate, deliveryEvents };
 }
 
-module.exports = { createClient, configFromEnv, status, apiUrl, DEFAULT_VERSION, MIN_SEND_INTERVAL_MS, IDEMPOTENCY_TTL_MS };
+/**
+ * Bounded, on-disk record of webhook delivery events.
+ *
+ * The webhook handler used to return the parsed events to the caller and forget
+ * them: the client is a browser tab, so nothing was listening, and Meta's
+ * delivered/read statuses were lost. They are appended here and read back on
+ * demand.
+ *
+ * Bounded on purpose: this is a status feed, not an audit log. The oldest events
+ * are dropped past `limit` so an unattended sidecar cannot grow the file forever.
+ * A corrupt or missing file reads as empty rather than throwing - losing delivery
+ * statuses must never stop the app.
+ */
+function createDeliveryStore(file, limit = 500, fsImpl) {
+  const fs = fsImpl || require('node:fs');
+
+  function load() {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      return Array.isArray(parsed) ? parsed.filter((e) => e && e.messageId && e.status) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function save(events) {
+    try {
+      const dir = require('node:path').dirname(file);
+      fs.mkdirSync(dir, { recursive: true });
+      const tmp = `${file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(events.slice(-limit)), 'utf8');
+      try {
+        fs.renameSync(tmp, file);
+      } catch {
+        fs.copyFileSync(tmp, file);
+        fs.rmSync(tmp, { force: true });
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Append parsed events; returns the number stored. */
+  function append(events) {
+    if (!Array.isArray(events) || events.length === 0) return 0;
+    const stamped = events.map((e) => ({ ...e, receivedAt: new Date().toISOString() }));
+    save([...load(), ...stamped]);
+    return stamped.length;
+  }
+
+  /** All events, oldest first, optionally only those newer than an ISO time. */
+  function list(since) {
+    const all = load();
+    return since ? all.filter((e) => String(e.receivedAt || '') > since) : all;
+  }
+
+  return { file, append, list, load };
+}
+
+module.exports = {
+  createClient,
+  createDeliveryStore,
+  configFromEnv,
+  status,
+  apiUrl,
+  DEFAULT_VERSION,
+  MIN_SEND_INTERVAL_MS,
+  IDEMPOTENCY_TTL_MS,
+};

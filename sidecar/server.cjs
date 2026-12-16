@@ -883,14 +883,30 @@ app.get('/api/whatsapp-official/webhook', (req, res) => {
   res.type('text/plain').send(r.challenge);
 });
 
+/**
+ * Delivery events are persisted, not just returned: the webhook caller is Meta,
+ * and the browser tab that wants the statuses is not listening at that moment.
+ */
+const deliveryStore = officialWhatsApp.createDeliveryStore(
+  path.join(DATA_DIR, 'whatsapp-delivery.json'),
+);
+
 /** Inbound delivery-status webhook. Returns normalised events for the client
  *  to merge into the message log; does not fabricate any status. */
 app.post('/api/whatsapp-official/webhook', (req, res) => {
   try {
-    res.json({ ok: true, events: officialClient.deliveryEvents(req.body) });
+    const events = officialClient.deliveryEvents(req.body);
+    const stored = deliveryStore.append(events);
+    res.json({ ok: true, events, stored });
   } catch (err) {
     res.status(400).json({ ok: false, error: err?.message ?? 'Invalid webhook payload.' });
   }
+});
+
+/** Stored delivery events, oldest first. `?since=<ISO>` returns only newer ones. */
+app.get('/api/whatsapp-official/events', (req, res) => {
+  const since = typeof req.query.since === 'string' ? req.query.since : undefined;
+  res.json({ ok: true, events: deliveryStore.list(since) });
 });
 
 /** Approved Meta templates. Read-only. */

@@ -67,6 +67,17 @@ interface WorkOSState {
   updateContact: (id: string, patch: Partial<AudienceContact>) => void;
   deleteContact: (id: string) => void;
   toggleContactOptIn: (id: string, optedIn?: boolean) => void;
+  /** Records one outbound/inbound message so delivery statuses have something to update. */
+  addMessageLog: (
+    log: Partial<WhatsAppMessageLog> & {
+      phone: string;
+      body: string;
+      direction: WhatsAppMessageLog['direction'];
+      status: WhatsAppMessageLog['status'];
+    },
+  ) => WhatsAppMessageLog;
+  /** Merges Meta delivery statuses into a logged message. */
+  updateMessageLog: (id: string, patch: Partial<WhatsAppMessageLog>) => void;
   addAudienceList: (l: Partial<AudienceList> & { name: string }) => AudienceList;
   updateAudienceList: (id: string, patch: Partial<AudienceList>) => void;
   deleteAudienceList: (id: string) => void;
@@ -436,6 +447,32 @@ export const useWorkOSWholesalerStore = create<WorkOSState>((set, get) => ({
             }
           : c,
       ),
+    }));
+  },
+
+  addMessageLog: (log) => {
+    const entry: WhatsAppMessageLog = {
+      id: uid(),
+      direction: log.direction,
+      campaignId: log.campaignId,
+      chatId: log.chatId,
+      phone: log.phone,
+      name: log.name,
+      body: log.body,
+      status: log.status,
+      error: log.error,
+      messageId: log.messageId,
+      mediaType: log.mediaType ?? 'none',
+      mediaPath: log.mediaPath,
+      createdAt: log.createdAt ?? new Date().toISOString(),
+    };
+    set((s) => ({ whatsappMessageLogs: [entry, ...s.whatsappMessageLogs] }));
+    return entry;
+  },
+
+  updateMessageLog: (id, patch) => {
+    set((s) => ({
+      whatsappMessageLogs: s.whatsappMessageLogs.map((m) => (m.id === id ? { ...m, ...patch } : m)),
     }));
   },
 

@@ -83,6 +83,16 @@ const campaign = wholesalerStore.getState().addCampaign({
 });
 const campaignResult = await wholesalerStore.getState().runCampaign(campaign.id);
 
+// Delivery-status plumbing: record an official send, then apply a Meta event.
+const officialLog = wholesalerStore.getState().addMessageLog({
+  phone: contact.phone,
+  body: 'Official template send',
+  direction: 'outbound',
+  status: 'sent',
+  messageId: 'wamid.pilot',
+});
+wholesalerStore.getState().updateMessageLog(officialLog.id, { status: 'delivered' });
+
 const projectState = projectStore.getState();
 const projectBackup = {
   ...emptyPersistedState(),
@@ -124,6 +134,9 @@ report.draftRendered = wholesalerStore.getState().renderTemplate(template.id, { 
 report.dryRunNeverSends = campaignResult.sent === 0 && campaignResult.skipped === 1 &&
   campaignResult.recipients[0]?.error === 'Dry run — nothing was sent';
 report.dryRunLogged = wholesalerStore.getState().whatsappMessageLogs.some((m) => m.campaignId === campaign.id && m.status === 'received');
+report.messageLogAdded = wholesalerStore.getState().whatsappMessageLogs.some((m) => m.id === officialLog.id && m.messageId === 'wamid.pilot');
+report.messageLogStatusUpdated = wholesalerStore.getState().whatsappMessageLogs.some((m) => m.id === officialLog.id && m.status === 'delivered');
+report.messageLogDefaults = officialLog.mediaType === 'none' && typeof officialLog.createdAt === 'string';
 
 report.projectBackupRestored = restoreWorkOS(projectBackup) === true;
 projectStore.getState().hydrate();
