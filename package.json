@@ -4,7 +4,7 @@
   "private": true,
   "description": "NexGPT - desktop workspace for a textile wholesaler. Runs as a packaged Windows application; the renderer is served from a loopback backend inside the app.",
   "author": "NexGPT",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
