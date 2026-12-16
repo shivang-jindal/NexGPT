@@ -142,13 +142,16 @@ export const OfficialMessagingPage: React.FC = () => {
             <p className="mt-2 text-xs text-ink-500">
               API version {status.version} · token present: {String(status.tokenPresent)}
             </p>
-            <p className="mt-1 text-xs text-ink-500">
-              Legacy bridge: {status.legacyBridge} — not used for new sends.
-            </p>
           </>
         ) : (
           <p className="text-sm text-ink-500">Checking the sidecar adapter…</p>
         )}
+        {/* Outside the status branch on purpose: this is static information,
+            and a warning about which bridge is deprecated should not depend on
+            a network call succeeding. */}
+        <p className="mt-1 text-xs text-ink-500">
+          Legacy bridge: whatsapp-web.js (unofficial) — deprecated, not used for new sends.
+        </p>
       </Panel>
 
       <Panel title="Compose from an approved template">

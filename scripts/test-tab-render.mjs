@@ -144,11 +144,35 @@ globalThis.NEXGPT_TEST_PROJECT = scenario === 'noproject' ? undefined : 'p1';
 // An async IIFE rather than top-level await: the bundle is CommonJS, which does not
 // support it. The dynamic imports have to happen here, after installStorage, so the store
 // initialises from the seed.
+const SCENARIOS = {
+  blockers: async () => React.createElement(
+    (await import('@/modules/projects/tabs/ProjectBlockersTab')).ProjectBlockersTab),
+  timeline: async () => React.createElement(
+    (await import('@/modules/projects/tabs/ProjectTimelineTab')).ProjectTimelineTab),
+  overview: async () => {
+    const { BusinessOverviewPanel } = await import('@/modules/business/BusinessOverviewPanel');
+    return React.createElement(BusinessOverviewPanel, { projectId: 'p1' });
+  },
+  workflows: async () => React.createElement(
+    (await import('@/modules/business/WorkflowsPanel')).WorkflowsPanel),
+  terms: async () => {
+    const { TermsGate } = await import('@/modules/compliance/TermsGate');
+    const { checkAcceptance } = await import('@/modules/compliance/terms');
+    const state = {
+      decision: checkAcceptance(null), checking: false,
+      accept: () => true, revoke: () => {},
+    };
+    return React.createElement(TermsGate, {
+      uid: 'u1', email: 'operator@example.com', state, onSignOut: () => {},
+    });
+  },
+  official: async () => React.createElement(
+    (await import('@/modules/whatsapp/pages/OfficialMessagingPage')).OfficialMessagingPage),
+};
+
 (async () => {
-  const Tab = scenario === 'timeline'
-    ? (await import('@/modules/projects/tabs/ProjectTimelineTab')).ProjectTimelineTab
-    : (await import('@/modules/projects/tabs/ProjectBlockersTab')).ProjectBlockersTab;
-  const html = renderToStaticMarkup(React.createElement(Tab));
+  const make = SCENARIOS[scenario] || SCENARIOS.blockers;
+  const html = renderToStaticMarkup(await make());
 
   /*
    * The comparator is exercised directly.
@@ -323,6 +347,34 @@ if (noproject.ok) {
   const h = noproject.html;
   ok("it does not leak another project's records", !h.includes('NOT MINE'));
   ok('and it does not claim to be an error', !/error|undefined|NaN/i.test(h.replace(/<[^>]+>/g, ' ')));
+}
+
+console.log('\n=== every new panel mounts, not just compiles ===');
+{
+  const overview = run('overview');
+  ok('business overview mounts', overview.ok, overview.error || '');
+  ok('it renders the inventory section', String(overview.html || '').includes('Inventory alerts'));
+  ok('it admits there is no sales source', /No sales data source connected/.test(String(overview.html || '')));
+
+  const workflows = run('workflows');
+  ok('workflows panel mounts', workflows.ok, workflows.error || '');
+  ok('it renders its heading', /Workflows/.test(String(workflows.html || '')));
+  {
+    const h = String(workflows.html || '');
+    const at = h.indexOf('Create run');
+    const tag = at === -1 ? '' : h.slice(h.lastIndexOf('<button', at), at);
+    ok('create is disabled until a workflow is chosen', /disabled/.test(tag), tag.slice(0, 120));
+  }
+
+  const terms = run('terms');
+  ok('terms gate mounts', terms.ok, terms.error || '');
+  ok('it shows all four required documents', (String(terms.html || '').match(/I have read and accept/g) || []).length === 4,
+     String((String(terms.html || '').match(/I have read and accept/g) || []).length));
+  ok('it offers no skip', !/skip|dismiss|remind me later/i.test(String(terms.html || '')));
+
+  const official = run('official');
+  ok('official messaging page mounts', official.ok, official.error || '');
+  ok('it names the legacy bridge as deprecated', /legacy/i.test(String(official.html || '')));
 }
 
 console.log('\n=== the urgency comparator, including the branch the UI cannot reach ===');
