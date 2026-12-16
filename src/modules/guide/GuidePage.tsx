@@ -281,6 +281,41 @@ npm run dev:all</Code>
         </Callout>
       </Panel>
 
+      {/* ---------- consent, official API, terms ---------- */}
+      <Panel className="mb-4" title="Step 5 · Consent, official sending, and your terms">
+        <List
+          steps={[
+            <>
+              <strong>Consent is required.</strong> Every contact starts as <em>not opted in</em>,
+              and campaigns skip anyone who has not opted in. Toggle the consent badge on{' '}
+              <strong>WhatsApp → Audience</strong> only after the person has agreed. Opting someone
+              out takes precedence and is recorded with a timestamp.
+            </>,
+            <>
+              <strong>WhatsApp → Official API</strong> sends through Meta&apos;s supported Business
+              Platform using approved templates. Pick a template, fill its values, preview it, then
+              tick <em>Approve this external send</em> before sending. A send without that approval is
+              refused by both the screen and the backend.
+            </>,
+            <>
+              <strong>Terms and risks.</strong> The documents you accepted at sign-in are listed in{' '}
+              <strong>Settings → Terms, risks &amp; consent</strong>. You can revoke them there:
+              revoking blocks the app until you read and accept the current version again.
+            </>,
+            <>
+              <strong>Back up often.</strong> Settings → storage backup saves your records to disk or
+              the local backend. Resetting demo data replaces your records and asks you to type a
+              confirmation phrase.
+            </>,
+          ]}
+        />
+        <Callout tone="info" title="Why the throttle cannot be turned off">
+          WhatsApp bans numbers that send too fast, so the app enforces at least one second between
+          messages even if a screen asks for less. Duplicate sends are prevented by a key that
+          survives a restart.
+        </Callout>
+      </Panel>
+
       {/* ---------- supabase ---------- */}
       <Panel className="mb-4" title="Optional · Connect a Supabase project">
         <p className="text-sm text-ink-500">
