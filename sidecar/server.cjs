@@ -575,14 +575,21 @@ let autoReplyConfig = loadAutoReply();
  * Every failure path is swallowed on purpose: an auto-reply that throws must not take
  * down the WhatsApp socket or block the inbound log. A reply that fails to send is
  * recorded so the UI can show it rather than vanishing.
+ *
+ * Every evaluation is logged, not only the sends. The Automation Logs screen says
+ * "every inbound message the engine evaluated, whether or not a rule fired", and
+ * that promise is only true if the engine writes the non-matches too.
  */
 async function maybeAutoReply(msg) {
+  // Our own outgoing traffic is not an inbound event and is never evaluated.
+  if (msg.fromMe) return null;
+
   const decision = autoReply.decide(
     {
       from: msg.from,
       body: msg.body,
       type: msg.type,
-      fromMe: Boolean(msg.fromMe),
+      fromMe: false,
       rules: autoReplyConfig.rules,
     },
     {
@@ -591,7 +598,30 @@ async function maybeAutoReply(msg) {
     },
   );
 
-  if (!decision.reply) return null;
+  const base = {
+    ...summarise(msg),
+    ruleId: decision.rule ? decision.rule.id : null,
+    ruleName: decision.rule ? decision.rule.name : null,
+    matched: Boolean(decision.rule) && decision.reason !== 'cooldown',
+    reason: decision.reason,
+  };
+
+  if (decision.reason === 'operator-required') {
+    // A human is needed; nothing is sent. The queue reads these entries.
+    appendAutoReplyLog({
+      ...base,
+      sent: false,
+      operatorRequired: true,
+      stockItemId: decision.rule?.stockItemId || null,
+      stockItemName: decision.rule?.stockItemName || null,
+    });
+    return null;
+  }
+
+  if (!decision.reply) {
+    appendAutoReplyLog({ ...base, sent: false });
+    return null;
+  }
 
   const phone = String(msg.from).replace(/\D/g, '');
 
@@ -614,17 +644,16 @@ async function maybeAutoReply(msg) {
     const c = client;
     if (!c || c.state !== 'CONNECTED') {
       autoReplyRecent.delete(phone);
-      appendAutoReplyLog({ ...summarise(msg), sent: false, error: 'WhatsApp not connected' });
+      appendAutoReplyLog({ ...base, sent: false, error: 'WhatsApp not connected' });
       return null;
     }
 
     const sent = await c.sendMessage(`${phone}@c.us`, decision.reply);
 
     appendAutoReplyLog({
-      ...summarise(msg),
+      ...base,
       sent: true,
       reply: decision.reply,
-      ruleId: decision.rule ? decision.rule.id : null,
       id: sent?.id?._serialized ?? null,
     });
 
@@ -633,7 +662,7 @@ async function maybeAutoReply(msg) {
     // Release the claim so a transient failure does not silence this contact for the
     // whole cooldown window.
     autoReplyRecent.delete(phone);
-    appendAutoReplyLog({ ...summarise(msg), sent: false, error: err?.message ?? 'Send failed.' });
+    appendAutoReplyLog({ ...base, sent: false, error: err?.message ?? 'Send failed.' });
     return null;
   }
 }
@@ -650,10 +679,14 @@ function summarise(msg) {
 }
 
 /** Append-only log so the UI can show what the engine answered, and what it could not. */
+let autoReplyLogSeq = 0;
 function appendAutoReplyLog(entry) {
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.appendFileSync(AUTO_REPLY_FILE + '.log', `${JSON.stringify(entry)}\n`, 'utf8');
+    // A stable id lets the UI key a decision (e.g. "operator handled this prompt")
+    // back to the exact engine event. pid + sequence keeps it unique across restarts.
+    const id = `${Date.now().toString(36)}-${process.pid.toString(36)}-${(autoReplyLogSeq++).toString(36)}`;
+    fs.appendFileSync(AUTO_REPLY_FILE + '.log', `${JSON.stringify({ id, ...entry })}\n`, 'utf8');
   } catch {
     /* logging must never break the socket */
   }

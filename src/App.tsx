@@ -171,7 +171,7 @@ const NAV: NavGroup[] = [
     items: [
       { to: '/automation', label: 'Rules', hint: 'Auto-replies', icon: <Workflow className="h-4 w-4" /> },
       { to: '/automation/logs', label: 'Logs', hint: 'Processing trail', icon: <ScrollText className="h-4 w-4" /> },
-      { to: '/automation/prompts', label: 'OOS Prompts', hint: 'Needs a decision', icon: <AlertTriangle className="h-4 w-4" /> },
+      { to: '/automation/prompts', label: 'Operator queue', hint: 'Needs a decision', icon: <AlertTriangle className="h-4 w-4" /> },
     ],
   },
   {

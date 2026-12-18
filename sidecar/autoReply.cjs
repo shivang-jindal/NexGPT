@@ -38,6 +38,9 @@
 
 const MAX_RULES = 200;
 
+/** Matching modes the engine understands. `regex` is deliberately absent. */
+const MATCH_TYPES = new Set(['contains', 'exact', 'startsWith', 'endsWith', 'intent']);
+
 /** WhatsApp media types that carry text worth answering. */
 const TEXT_TYPES = new Set(['chat', 'text', 'conversation', '']);
 
@@ -72,7 +75,10 @@ function sanitiseRule(raw, index) {
   if (!raw || typeof raw !== 'object') return null;
 
   const reply = typeof raw.reply === 'string' ? raw.reply.trim() : '';
-  if (!reply) return null;
+  // A rule that only asks for a human has no reply text by design. Anything
+  // else without text would silently do nothing while appearing configured.
+  const promptOperator = Boolean(raw.promptOperator);
+  if (!reply && !promptOperator) return null;
 
   const matchText = normaliseText(raw.matchText);
   const matchPhoneDigits = normalisePhone(raw.matchPhone);
@@ -85,10 +91,17 @@ function sanitiseRule(raw, index) {
     // when the operator has explicitly set `catchAll`, so an empty rule cannot become a
     // blanket responder by accident.
     matchText,
+    matchType: MATCH_TYPES.has(raw.matchType) ? raw.matchType : 'contains',
     matchPhone: raw.matchPhone ? matchPhoneDigits : '',
     matchMedia: Boolean(raw.matchMedia),
     catchAll: Boolean(raw.catchAll) && !matchText && !matchPhoneDigits,
     reply,
+    // A prompt rule pauses for a human instead of answering. It is still a real
+    // match, and it is logged, but nothing is sent automatically.
+    promptOperator,
+    // Carried so the prompt can name what the customer asked about.
+    stockItemId: typeof raw.stockItemId === 'string' ? raw.stockItemId : '',
+    stockItemName: typeof raw.stockItemName === 'string' ? raw.stockItemName : '',
     enabled: raw.enabled !== false,
     // Guards against a rule firing twice for one conversation in quick succession.
     cooldownMs: Number.isFinite(raw.cooldownMs) && raw.cooldownMs > 0 ? raw.cooldownMs : 60_000,
@@ -104,12 +117,37 @@ function sanitiseRules(raw) {
   return raw.slice(0, MAX_RULES).map(sanitiseRule).filter(Boolean);
 }
 
-/** Does this message's keyword appear in its text? */
+/** Question / stock / price heuristics shared by intent matching. */
+function intentMatches(text) {
+  return (
+    text.includes('?') ||
+    /\b(what|when|where|who|why|how|is|are|can|do|does|will|stock|available|price|rate)\b/.test(text)
+  );
+}
+
+/** Does this message's text match the rule's text, using its match type? */
 function textMatches(rule, text) {
-  if (!rule.matchText) return false;
-  // Substring match, not word match: customers type "rate?", "rate", "rates" and
-  // "rate list", and only the first contains the operator's word exactly.
-  return text.includes(rule.matchText);
+  const type = rule.matchType || 'contains';
+  if (!rule.matchText) {
+    // An intent rule with no keyword is the operator saying "anything that
+    // reads like a question". Every other type with no keyword matches nothing.
+    return type === 'intent' ? intentMatches(text) : false;
+  }
+  switch (type) {
+    case 'exact':
+      return text === rule.matchText;
+    case 'startsWith':
+      return text.startsWith(rule.matchText);
+    case 'endsWith':
+      return text.endsWith(rule.matchText);
+    case 'intent':
+      return intentMatches(text) && text.includes(rule.matchText);
+    case 'contains':
+    default:
+      // Substring match, not word match: customers type "rate?", "rate", "rates" and
+      // "rate list", and only the first contains the operator's word exactly.
+      return text.includes(rule.matchText);
+  }
 }
 
 /** Does this rule's number match the sender's? */
@@ -185,6 +223,15 @@ function decide(input, options = {}) {
     const last = Number(recent[phone] || 0);
     if (Number.isFinite(last) && last > 0 && now - last < rule.cooldownMs) {
       return { reply: null, rule, reason: 'cooldown' };
+    }
+
+    // A prompt rule deliberately does not answer: it exists so a human can.
+    if (rule.promptOperator) {
+      return { reply: null, rule, reason: 'operator-required' };
+    }
+
+    if (!rule.reply) {
+      return { reply: null, rule, reason: 'no-reply-text' };
     }
 
     return {

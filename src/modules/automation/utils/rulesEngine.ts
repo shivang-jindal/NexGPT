@@ -22,7 +22,11 @@ function matchText(rule: AutomationRule, text: string): boolean {
         return false;
       }
     case 'intent':
-      return target.includes('?') || /\b(what|when|where|who|why|how|is|are|can|do|does|will|stock|available|price|rate)\b/.test(target);
+      return (
+        (target.includes('?') ||
+          /\b(what|when|where|who|why|how|is|are|can|do|does|will|stock|available|price|rate)\b/.test(target)) &&
+        (!mvl || target.includes(mvl))
+      );
     default:
       return false;
   }

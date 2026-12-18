@@ -227,6 +227,76 @@ check('an enormous rule set cannot exhaust memory at match time', () => {
   eq(A.sanitiseRules(rules).length, A.MAX_RULES, 'capped');
 });
 
+console.log('\n=== match types ===');
+
+check('exact matches only the whole message', () => {
+  const rules = [{ id: 'x', matchType: 'exact', matchText: 'rate list', reply: 'Sent' }];
+  truthy(A.decide({ from: '919@c.us', body: 'rate list', rules }).reply, 'exact should match');
+  eq(A.decide({ from: '919@c.us', body: 'please send rate list', rules }).reply, null, 'exact should not substring-match');
+});
+
+check('startsWith and endsWith anchor correctly', () => {
+  const starts = [{ id: 's', matchType: 'startsWith', matchText: 'rate', reply: 'R' }];
+  const ends = [{ id: 'e', matchType: 'endsWith', matchText: 'rate', reply: 'R' }];
+  truthy(A.decide({ from: '919@c.us', body: 'rate list', rules: starts }).reply, 'startsWith');
+  eq(A.decide({ from: '919@c.us', body: 'what rate', rules: starts }).reply, null, 'startsWith must not match mid-text');
+  truthy(A.decide({ from: '919@c.us', body: 'what rate', rules: ends }).reply, 'endsWith');
+  eq(A.decide({ from: '919@c.us', body: 'rate list', rules: ends }).reply, null, 'endsWith must not match mid-text');
+});
+
+check('intent matches questions and stock words', () => {
+  const rules = [{ id: 'i', matchType: 'intent', matchText: '', reply: 'How can I help?' }];
+  truthy(A.decide({ from: '919@c.us', body: 'do you have cotton?', rules }).reply, 'question');
+  truthy(A.decide({ from: '919@c.us', body: 'price please', rules }).reply, 'stock word');
+  eq(A.decide({ from: '919@c.us', body: 'thanks', rules }).reply, null, 'a statement is not intent');
+});
+
+check('intent with a keyword needs both', () => {
+  const rules = [{ id: 'i', matchType: 'intent', matchText: 'lehenga', reply: 'Yes' }];
+  truthy(A.decide({ from: '919@c.us', body: 'do you have lehenga?', rules }).reply, 'both');
+  eq(A.decide({ from: '919@c.us', body: 'do you have saree?', rules }).reply, null, 'keyword missing');
+  eq(A.decide({ from: '919@c.us', body: 'lehenga', rules }).reply, null, 'no intent signal');
+});
+
+check('an unknown match type falls back to substring', () => {
+  const rules = [{ id: 'x', matchType: 'regex', matchText: 'rate', reply: 'R' }];
+  truthy(A.decide({ from: '919@c.us', body: 'rate list', rules }).reply, 'falls back to contains');
+});
+
+console.log('\n=== operator prompts ===');
+
+check('a prompt rule survives sanitising with no reply text', () => {
+  const rules = A.sanitiseRules([
+    { id: 'p', matchText: 'stock', promptOperator: true, stockItemId: 'st-1', stockItemName: 'Saree' },
+  ]);
+  eq(rules.length, 1, 'kept');
+  eq(rules[0].promptOperator, true, 'flag');
+  eq(rules[0].stockItemId, 'st-1', 'stock id');
+  eq(rules[0].stockItemName, 'Saree', 'stock name');
+});
+
+check('a prompt rule asks for a human instead of replying', () => {
+  const rules = [{ id: 'p', matchText: 'stock', promptOperator: true }];
+  const r = A.decide({ from: '919@c.us', body: 'is stock available?', rules });
+  eq(r.reply, null, 'no automatic reply');
+  eq(r.reason, 'operator-required', 'reason');
+  eq(r.rule.id, 'p', 'the matching rule is still reported');
+});
+
+check('a prompt rule respects the cooldown like a reply rule', () => {
+  const now = 1_700_000_000_000;
+  const rules = [{ id: 'p', matchText: 'stock', promptOperator: true, cooldownMs: 60_000 }];
+  const recent = { '919812345678': now - 1_000 };
+  eq(A.decide({ from: '919812345678@c.us', body: 'stock?', rules, now }, { recent }).reason, 'cooldown', 'reason');
+});
+
+console.log('\n=== a rule that only matches nothing is still not a blanket responder ===');
+
+check('a prompt rule with no keyword and no catchAll does not match', () => {
+  const r = A.decide({ from: '919@c.us', body: 'hello', rules: [{ id: 'p', promptOperator: true }] });
+  eq(r.reason, 'no-match', 'reason');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) {
   console.log('\nfailures:');

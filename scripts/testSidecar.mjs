@@ -78,13 +78,15 @@ async function waitForHealth(base, child, label) {
  * @param {string} opts.label        Prefix used in error messages.
  * @param {boolean} [opts.clearProjectId] Remove FIREBASE_PROJECT_ID so the route
  *                                   runs with token verification disabled.
+ * @param {Record<string,string>} [opts.extraEnv] Additional environment for the
+ *                                   child (e.g. an isolated data directory).
  */
-export async function startTestSidecar({ port, label, clearProjectId = true }) {
+export async function startTestSidecar({ port, label, clearProjectId = true, extraEnv = {} }) {
   const base = `http://127.0.0.1:${port}`;
 
   // Copy rather than mutate: deleting from process.env here would change the
   // environment of whatever else is running in this process.
-  const env = { ...process.env };
+  const env = { ...process.env, ...extraEnv };
 
   if (clearProjectId) {
     // Empty, not deleted. The sidecar calls process.loadEnvFile() on .env.local,

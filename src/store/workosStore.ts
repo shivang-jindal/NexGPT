@@ -160,7 +160,25 @@ interface WorkOSState {
   addAutomationRule: (r: Partial<AutomationRule> & { name: string }) => AutomationRule;
   updateAutomationRule: (id: string, patch: Partial<AutomationRule>) => void;
   deleteAutomationRule: (id: string) => void;
-  resolveOutOfStockPrompt: (id: string, choice: OutOfStockPromptEvent['choice'], note?: string) => void;
+  resolveOutOfStockPrompt: (
+    id: string,
+    choice: OutOfStockPromptEvent['choice'],
+    note?: string,
+    replySent?: boolean,
+  ) => void;
+  /**
+   * Records an operator-required event from the WhatsApp engine as a prompt.
+   * Idempotent by event id: refreshing the engine log must not duplicate rows.
+   */
+  ingestOperatorPrompt: (event: {
+    id: string;
+    at: string;
+    from: string;
+    body: string;
+    ruleId?: string | null;
+    stockItemId?: string | null;
+    stockItemName?: string | null;
+  }) => void;
 
   /* --- settings ------------------------------------------------- */
   updateAppSettings: (patch: Partial<AppSettings>) => void;
@@ -1042,14 +1060,40 @@ export const useWorkOSWholesalerStore = create<WorkOSState>((set, get) => ({
     set((s) => ({ automationRules: s.automationRules.filter((r) => r.id !== id) }));
   },
 
-  resolveOutOfStockPrompt: (id, choice, note) => {
+  resolveOutOfStockPrompt: (id, choice, note, replySent) => {
     set((s) => ({
       outOfStockPrompts: s.outOfStockPrompts.map((p) =>
         p.id === id
-          ? { ...p, pending: false, choice, decidedAt: new Date().toISOString(), decidedBy: s.appSettings.operatorName, operatorNote: note }
+          ? {
+              ...p,
+              pending: false,
+              choice,
+              decidedAt: new Date().toISOString(),
+              decidedBy: s.appSettings.operatorName,
+              operatorNote: note,
+              replySent: replySent ?? p.replySent,
+            }
           : p,
       ),
     }));
+  },
+
+  ingestOperatorPrompt: (event) => {
+    const id = event.id || `engine-${event.at}-${event.from}`;
+    if (get().outOfStockPrompts.some((p) => p.id === id)) return;
+    const prompt: OutOfStockPromptEvent = {
+      id,
+      chatId: event.from,
+      phone: normalizePhone(event.from),
+      stockItemId: event.stockItemId ?? '',
+      stockItemName: event.stockItemName || 'Unspecified item',
+      incomingMessage: event.body,
+      ruleId: event.ruleId ?? '',
+      pending: true,
+      replySent: false,
+      createdAt: event.at || new Date().toISOString(),
+    };
+    set((s) => ({ outOfStockPrompts: [prompt, ...s.outOfStockPrompts] }));
   },
 
   /* ---------------- settings ---------------- */

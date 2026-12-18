@@ -172,6 +172,12 @@ const SCENARIOS = {
     (await import('@/modules/inventory/pages/InventoryPage')).InventoryPage),
   restock: async () => React.createElement(
     (await import('@/modules/inventory/pages/RestockPage')).RestockPage),
+  automation: async () => React.createElement(
+    (await import('@/modules/automation/pages/AutomationRulesPage')).AutomationRulesPage),
+  automationLogs: async () => React.createElement(
+    (await import('@/modules/automation/pages/AutomationLogsPage')).AutomationLogsPage),
+  operatorQueue: async () => React.createElement(
+    (await import('@/modules/automation/pages/OutOfStockPromptsPage')).OutOfStockPromptsPage),
 };
 
 (async () => {
@@ -389,6 +395,20 @@ console.log('\n=== every new panel mounts, not just compiles ===');
   ok('restock page mounts', restock.ok, restock.error || '');
   ok('it shows the queue summary', /To order/.test(String(restock.html || '')));
   ok('an empty queue is an honest empty state', /Nothing queued/.test(String(restock.html || '')));
+
+  const automation = run('automation');
+  ok('automation rules page mounts', automation.ok, automation.error || '');
+  ok('it shows the real engine panel', /WhatsApp auto-reply engine/.test(String(automation.html || '')));
+  ok('it keeps the local tester', /Test a message/.test(String(automation.html || '')));
+
+  const automationLogs = run('automationLogs');
+  ok('engine log page mounts', automationLogs.ok, automationLogs.error || '');
+  ok('it reads the engine log, not a seeded array', /Processing Logs/.test(String(automationLogs.html || '')) && /Nothing logged yet/.test(String(automationLogs.html || '')));
+
+  const operatorQueue = run('operatorQueue');
+  ok('operator queue mounts', operatorQueue.ok, operatorQueue.error || '');
+  ok('it shows no fake prompt rows', !/Lehenga sets available/.test(String(operatorQueue.html || '')));
+  ok('its empty state explains where prompts come from', /engine creates a prompt/i.test(String(operatorQueue.html || '')));
 }
 
 console.log('\n=== the urgency comparator, including the branch the UI cannot reach ===');

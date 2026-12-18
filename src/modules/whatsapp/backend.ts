@@ -5,7 +5,7 @@
  * Two jobs:
  *
  * 1. **Durable storage.** Mirrors a JSON document to disk so data survives
- *    cache clears and browser restarts. Falls back silently — the app keeps
+ *    cache clears and browser restarts. Falls back silently â€” the app keeps
  *    working on `localStorage` when the backend is absent.
  * 2. **Terminal access.** Runs allow-listed commands on the operator's behalf
  *    so they never need a terminal. Refuses to do anything until the operator
@@ -33,7 +33,7 @@ export function getBackendUrl(): string {
 
 const DEFAULT_TIMEOUT = 8000;
 
-async function call<T>(
+export async function backendRequest<T>(
   path: string,
   init?: RequestInit & { timeoutMs?: number },
 ): Promise<T> {
@@ -78,7 +78,7 @@ export interface BackendStatus {
 /** Probes `/health`. Never throws. */
 export async function checkBackend(): Promise<BackendStatus> {
   try {
-    const res = await call<{ ok: boolean; version: number }>('/health', { timeoutMs: 2500 });
+    const res = await backendRequest<{ ok: boolean; version: number }>('/health', { timeoutMs: 2500 });
     return { available: !!res.ok, version: res.version };
   } catch {
     return { available: false };
@@ -103,17 +103,17 @@ export interface StorageEntry {
 
 /** Lists the documents on disk. */
 export async function listStorage(): Promise<{ dataDir: string; keys: StorageEntry[] }> {
-  return call('/api/storage');
+  return backendRequest('/api/storage');
 }
 
 /** Reads one document. Throws if the backend is unreachable. */
 export async function readStorage<T>(key: string): Promise<StoredDoc<T>> {
-  return call<StoredDoc<T>>(`/api/storage/${encodeURIComponent(key)}`);
+  return backendRequest<StoredDoc<T>>(`/api/storage/${encodeURIComponent(key)}`);
 }
 
 /** Writes one document atomically. */
 export async function writeStorage(key: string, data: unknown): Promise<{ ok: boolean; bytes: number }> {
-  return call(`/api/storage/${encodeURIComponent(key)}`, {
+  return backendRequest(`/api/storage/${encodeURIComponent(key)}`, {
     method: 'PUT',
     body: JSON.stringify({ data }),
     timeoutMs: 20_000,
@@ -121,7 +121,7 @@ export async function writeStorage(key: string, data: unknown): Promise<{ ok: bo
 }
 
 export async function deleteStorage(key: string): Promise<{ ok: boolean }> {
-  return call(`/api/storage/${encodeURIComponent(key)}`, { method: 'DELETE' });
+  return backendRequest(`/api/storage/${encodeURIComponent(key)}`, { method: 'DELETE' });
 }
 
 /* ------------------------------------------------------------------ */
@@ -148,7 +148,7 @@ export interface RunResult {
 
 /** Current consent + allow-list state. */
 export async function getTerminalConfig(): Promise<TerminalConfig> {
-  return call<TerminalConfig>('/api/terminal/config');
+  return backendRequest<TerminalConfig>('/api/terminal/config');
 }
 
 /**
@@ -158,7 +158,7 @@ export async function getTerminalConfig(): Promise<TerminalConfig> {
  * rather than a UI preference.
  */
 export async function setTerminalEnabled(enabled: boolean): Promise<{ enabled: boolean }> {
-  return call('/api/terminal/config', {
+  return backendRequest('/api/terminal/config', {
     method: 'PUT',
     body: JSON.stringify({ enabled }),
   });
@@ -167,14 +167,14 @@ export async function setTerminalEnabled(enabled: boolean): Promise<{ enabled: b
 /**
  * Runs an allow-listed command.
  *
- * `args` must be an array of strings — there is no shell, so nothing in the
+ * `args` must be an array of strings â€” there is no shell, so nothing in the
  * request can chain into a second command.
  */
 export async function runCommand(
   command: string,
   args: string[] = [],
 ): Promise<RunResult> {
-  return call<RunResult>('/api/terminal/run', {
+  return backendRequest<RunResult>('/api/terminal/run', {
     method: 'POST',
     body: JSON.stringify({ command, args }),
     timeoutMs: 90_000,
@@ -188,7 +188,7 @@ export async function runCommand(
 /**
  * What the backend reports about its own Supabase configuration.
  *
- * Contains no key material — the backend deliberately returns booleans and a
+ * Contains no key material â€” the backend deliberately returns booleans and a
  * host only. `serviceKeyKind` is a classification, not a value, so a
  * misconfigured key is visible without ever being echoed.
  */
@@ -204,9 +204,9 @@ export interface SupabaseBackendStatus {
 /** Backend-side Supabase configuration report. Fails soft. */
 export async function getSupabaseBackendStatus(): Promise<SupabaseBackendStatus | null> {
   try {
-    return await call<SupabaseBackendStatus>('/api/supabase/status', { timeoutMs: 5000 });
+    return await backendRequest<SupabaseBackendStatus>('/api/supabase/status', { timeoutMs: 5000 });
   } catch {
-    // Backend absent or older than this client — not an error worth surfacing.
+    // Backend absent or older than this client â€” not an error worth surfacing.
     return null;
   }
 }
@@ -226,3 +226,4 @@ export {
   type BridgeStatus,
   type BridgeState,
 } from './bridge';
+

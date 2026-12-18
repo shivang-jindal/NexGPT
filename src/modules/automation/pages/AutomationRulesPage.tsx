@@ -4,6 +4,8 @@ import { useWorkOSWholesalerStore } from '@/store/workosStore';
 import { evaluateRule } from '@/modules/automation/utils/rulesEngine';
 import { Badge, Button, Input, Modal, Select, Textarea, Empty } from '@/shared/components/ui';
 import { PageBody, PageHeader, Panel } from '@/shared/components/layout/Page';
+import { EnginePanel } from '../EnginePanel';
+import { compileAutomationRules } from '../engineRules';
 import type { AutomationRule, MatchType } from '@/shared/types';
 
 const MATCH_TYPES: Array<{ value: MatchType; label: string; hint: string }> = [
@@ -77,7 +79,14 @@ export const AutomationRulesPage: React.FC = () => {
     setProbeResults(results);
   };
 
-  const enabledCount = automationRules.filter((r) => r.enabled).length;
+  const compiled = React.useMemo(
+    () => compileAutomationRules({ rules: automationRules, templates: messageTemplates, stockItems }),
+    [automationRules, messageTemplates, stockItems],
+  );
+  const skippedById = React.useMemo(
+    () => new Map(compiled.skipped.map((s) => [s.ruleId, s.reason])),
+    [compiled.skipped],
+  );
 
   return (
     <PageBody>
@@ -85,33 +94,26 @@ export const AutomationRulesPage: React.FC = () => {
         eyebrow="Automation"
         eyebrowIcon={<Workflow className="h-3.5 w-3.5" />}
         title="Automation Rules"
-        description="Match inbound questions and decide what to do: reply, ask the operator, or flag. Out-of-stock conditions can pause for a human decision."
+        description="Match inbound questions and decide what to do: reply, ask the operator, or flag. Only keyword and fixed-reply rules can be delivered to the WhatsApp engine; the rest stay in the local tester and say why."
         actions={
-          <>
-            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-surface px-3 py-2 text-xs font-medium text-ink-700 shadow-soft">
-              <input
-                type="checkbox"
-                checked={appSettings.automation.enabled}
-                onChange={(e) =>
-                  updateAppSettings({
-                    automation: { ...appSettings.automation, enabled: e.target.checked },
-                  })
-                }
-                className="h-4 w-4 rounded border-white/[0.14] text-brand-600 focus:ring-brand-500/40"
-              />
-              Automation {appSettings.automation.enabled ? 'on' : 'off'}
-            </label>
-            <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>
-              New rule
-            </Button>
-          </>
+          <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>
+            New rule
+          </Button>
+        }
+      />
+
+      <EnginePanel
+        compiled={compiled.rules}
+        skipped={compiled.skipped}
+        onEnabledChange={(enabled) =>
+          updateAppSettings({ automation: { ...appSettings.automation, enabled } })
         }
       />
 
       <Panel
         className="mb-4"
         title="Test a message"
-        description="Dry-run any inbound text against the rules below without sending anything."
+        description="Dry-run inbound text against the local rule model below. This does not contact WhatsApp."
       >
         <div className="flex flex-wrap items-end gap-2">
           <Input
@@ -168,6 +170,15 @@ export const AutomationRulesPage: React.FC = () => {
                         OOS prompt
                       </Badge>
                     ) : null}
+                    {skippedById.has(r.id) ? (
+                      <Badge variant="muted" size="sm" title={skippedById.get(r.id)}>
+                        local only
+                      </Badge>
+                    ) : (
+                      <Badge variant="success" size="sm" title="Can be delivered to the WhatsApp engine">
+                        engine-ready
+                      </Badge>
+                    )}
                   </span>
                 }
                 description={`${meta?.label ?? r.matchType}${r.matchValue ? ` · "${r.matchValue}"` : ''} → ${r.action.replace('_', ' ')} · ${r.cooldownHours}h cooldown · max ${r.maxPerChatPerDay}/day`}
