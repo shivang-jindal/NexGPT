@@ -109,8 +109,8 @@ export const MessageLogsPage: React.FC = () => {
                     className={cn(
                       'flex h-6 w-6 items-center justify-center rounded-full',
                       l.direction === 'inbound'
-                        ? 'bg-white/[0.10] text-ink-500'
-                        : 'bg-white/[0.10] text-ink-500',
+                        ? 'bg-white/[0.06] text-ink-500'
+                        : 'bg-white/[0.14] text-ink-800',
                     )}
                     title={l.direction}
                   >

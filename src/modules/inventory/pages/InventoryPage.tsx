@@ -13,6 +13,7 @@ import { Badge, Button, Input, Select, StatCard } from '@/shared/components/ui';
 import { PageBody, PageHeader, Panel } from '@/shared/components/layout/Page';
 import { useWorkOSWholesalerStore } from '@/store/workosStore';
 import { cn } from '@/shared/utils/cn';
+import { downloadText } from '@/shared/utils/download';
 import { StockItemForm } from '../StockItemForm';
 import {
   EMPTY_FILTERS,
@@ -25,18 +26,6 @@ import {
   type InventoryFilters,
 } from '../inventoryQuery';
 import type { StockItem } from '@/shared/types';
-
-function downloadText(filename: string, text: string, mime = 'text/csv;charset=utf-8') {
-  const blob = new Blob([`\uFEFF${text}`], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
 
 export const InventoryPage: React.FC = () => {
   const stockItems = useWorkOSWholesalerStore((s) => s.stockItems);
