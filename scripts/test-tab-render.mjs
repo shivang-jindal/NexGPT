@@ -172,6 +172,12 @@ const SCENARIOS = {
     (await import('@/modules/inventory/pages/InventoryPage')).InventoryPage),
   restock: async () => React.createElement(
     (await import('@/modules/inventory/pages/RestockPage')).RestockPage),
+  inventoryLogs: async () => React.createElement(
+    (await import('@/modules/inventory/pages/InventoryLogsPage')).InventoryLogsPage),
+  followups: async () => React.createElement(
+    (await import('@/modules/whatsapp/pages/FollowUpsPage')).FollowUpsPage),
+  digest: async () => React.createElement(
+    (await import('@/modules/business/DailyDigestPanel')).DailyDigestPanel),
   automation: async () => React.createElement(
     (await import('@/modules/automation/pages/AutomationRulesPage')).AutomationRulesPage),
   automationLogs: async () => React.createElement(
@@ -395,6 +401,38 @@ console.log('\n=== every new panel mounts, not just compiles ===');
   ok('restock page mounts', restock.ok, restock.error || '');
   ok('it shows the queue summary', /To order/.test(String(restock.html || '')));
   ok('an empty queue is an honest empty state', /Nothing queued/.test(String(restock.html || '')));
+  ok('the forecast says when it has nothing to project from',
+     /No movement to project from yet/.test(String(restock.html || '')));
+
+  const inventoryLogs = run('inventoryLogs');
+  ok('change history mounts', inventoryLogs.ok, inventoryLogs.error || '');
+  ok('it offers filters', /All actions/.test(String(inventoryLogs.html || '')) &&
+     /All sources/.test(String(inventoryLogs.html || '')));
+  ok('an empty log is an honest empty state',
+     /No stock changes recorded yet/.test(String(inventoryLogs.html || '')));
+
+  const followups = run('followups');
+  ok('follow-ups page mounts', followups.ok, followups.error || '');
+  {
+    const h = String(followups.html || '');
+    // The render harness cannot hydrate the wholesaler store (zustand's SSR
+    // snapshot), so this proves the page mounts and tells the truth when empty.
+    // Queue ranking and drafts are covered by test-followup.mjs.
+    ok('an empty queue is an honest empty state', h.includes('No customer is waiting.'), h.slice(0, 120));
+    ok('the reply target is adjustable', h.includes('Reply target'));
+    ok('search and the overdue filter are present', h.includes('Overdue only') && h.includes('Search follow-ups'));
+    ok('the bridge inbox control is present', h.includes('Bridge inbox'));
+  }
+
+  const digest = run('digest');
+  ok('daily digest mounts', digest.ok, digest.error || '');
+  {
+    const h = String(digest.html || '');
+    ok('it renders the digest heading', /Daily digest/.test(h));
+    ok('it names what needs attention', /need attention|Nothing needs attention/.test(h));
+    ok('every export control is real', h.includes('Download .md') && h.includes('Save to disk') && h.includes('Copy'));
+    ok('it states that estimates are labelled', /Estimates are labelled/.test(h));
+  }
 
   const automation = run('automation');
   ok('automation rules page mounts', automation.ok, automation.error || '');

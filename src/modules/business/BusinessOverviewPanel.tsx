@@ -179,8 +179,14 @@ export const BusinessOverviewPanel: React.FC<{ projectId?: string | null }> = ({
             </ul>
           )}
           <Link
-            to="/whatsapp/messages"
+            to="/whatsapp/followups"
             className="mt-3 inline-flex items-center text-xs font-semibold text-brand-500 hover:text-brand-400"
+          >
+            Answer them <ChevronRight className="ml-1 h-3 w-3" />
+          </Link>
+          <Link
+            to="/whatsapp/messages"
+            className="mt-3 ml-4 inline-flex items-center text-xs font-semibold text-brand-500 hover:text-brand-400"
           >
             Message log <ChevronRight className="ml-1 h-3 w-3" />
           </Link>

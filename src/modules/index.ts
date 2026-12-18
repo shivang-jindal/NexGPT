@@ -7,6 +7,7 @@ export * from './whatsapp/pages/CampaignsPage';
 export * from './whatsapp/pages/AudiencePage';
 export * from './whatsapp/pages/TemplatesPage';
 export * from './whatsapp/pages/MessageLogsPage';
+export * from './whatsapp/pages/FollowUpsPage';
 export * from './ai/pages/AIChatsPage';
 export * from './ai/pages/AIProvidersPage';
 export * from './ai/pages/AIWebClientsPage';

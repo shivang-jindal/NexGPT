@@ -25,6 +25,13 @@ import {
   suggestReorderQty, activeEntryFor, restockCandidates, summariseRestock,
   canTransition, resolveReceivedQty, isActiveRestock,
 } from '@/modules/inventory/restock';
+import {
+  consumptionEstimate, daysOfCover, forecastRestock, summariseForecast, formatDaysOfCover,
+} from '@/modules/inventory/forecast';
+import {
+  describeChange, filterChangeLogs, distinctValues, changeLogStats, changeLogCsv,
+  EMPTY_CHANGE_FILTERS,
+} from '@/modules/inventory/changeLog';
 
 const item = (over = {}) => ({
   id: 'i1', name: 'Cotton Saree', category: 'Saree Sets', type: 'single', unit: 'pcs',
@@ -48,6 +55,73 @@ const entries = [
   entry({ id: 'e2', stockItemId: 'b', status: 'ordered', qty: 5 }),
   entry({ id: 'e3', stockItemId: 'd', status: 'received', qty: 1 }),
 ];
+
+/* ---- forecast fixtures ---------------------------------------------- */
+
+const NOW = '2026-02-01T00:00:00.000Z';
+const fopts = { now: NOW, windowDays: 30, leadTimeDays: 7, reviewDays: 14 };
+const log = (over = {}) => ({
+  id: 'l1', stockItemId: 'a', stockItemName: 'Cotton Saree', action: 'out', field: 'qty',
+  oldValue: '10', newValue: '8', delta: -2, reason: '', changedBy: 'Op', source: 'manual',
+  createdAt: '2026-01-20T00:00:00.000Z', ...over,
+});
+const forecastItems = [
+  item({ id: 'a', name: 'Critical Saree', qty: 10, minQty: 2, unit: 'pcs' }),
+  item({ id: 'b', name: 'Watch Lehenga', qty: 30, minQty: 2 }),
+  item({ id: 'c', name: 'Gone Kurta', qty: 0, minQty: 2 }),
+  item({ id: 'd', name: 'Quiet Item', qty: 3, minQty: 5 }),
+  item({ id: 'e', name: 'Retired Item', qty: 1, minQty: 0, active: false }),
+  item({ id: 'f', name: 'Plenty Item', qty: 100, minQty: 1 }),
+];
+const forecastLogs = [
+  // a: 30 units out over 12 observed days (first record Jan 20) = 2.5/day
+  log({ id: 'a0', stockItemId: 'a', action: 'in', delta: 50, oldValue: '0', newValue: '50', createdAt: '2026-01-20T00:00:00.000Z' }),
+  log({ id: 'a1', stockItemId: 'a', delta: -10, createdAt: '2026-01-25T00:00:00.000Z' }),
+  log({ id: 'a2', stockItemId: 'a', delta: -20, createdAt: '2026-01-31T00:00:00.000Z' }),
+  // a: outside the window, must not count
+  log({ id: 'a3', stockItemId: 'a', delta: -100, createdAt: '2025-12-01T00:00:00.000Z' }),
+  // a: deletion is not trade, must not count
+  log({ id: 'a4', stockItemId: 'a', action: 'delete', delta: -500, createdAt: '2026-01-28T00:00:00.000Z' }),
+  // b: 30 units over 30 observed days = 1/day -> 30 days cover
+  log({ id: 'b0', stockItemId: 'b', action: 'in', delta: 30, createdAt: '2026-01-02T00:00:00.000Z' }),
+  log({ id: 'b1', stockItemId: 'b', delta: -30, createdAt: '2026-01-31T00:00:00.000Z' }),
+  // c: out of stock, 1/day
+  log({ id: 'c0', stockItemId: 'c', action: 'in', delta: 5, createdAt: '2026-01-02T00:00:00.000Z' }),
+  log({ id: 'c1', stockItemId: 'c', delta: -5, createdAt: '2026-01-31T00:00:00.000Z' }),
+  // e: inactive item still has movement, but must not be forecast
+  log({ id: 'e1', stockItemId: 'e', delta: -1, createdAt: '2026-01-31T00:00:00.000Z' }),
+  // f: plenty on hand, healthy -> filtered out
+  log({ id: 'f0', stockItemId: 'f', action: 'in', delta: 100, createdAt: '2026-01-02T00:00:00.000Z' }),
+  log({ id: 'f1', stockItemId: 'f', delta: -1, createdAt: '2026-01-31T00:00:00.000Z' }),
+];
+const forecast = forecastRestock(forecastItems, entries, forecastLogs, fopts);
+
+/* ---- change log fixtures -------------------------------------------- */
+
+const snapshot = (o) => JSON.stringify(o);
+const cLog = (over = {}) => ({
+  id: 'cl1', stockItemId: 'a', stockItemName: 'Cotton Saree', action: 'update', field: 'other',
+  oldValue: null, newValue: null, delta: 0, reason: '', changedBy: 'Asha', source: 'manual',
+  createdAt: '2026-02-01T10:00:00.000Z', ...over,
+});
+const changeLogs = [
+  cLog({
+    id: 'c1',
+    oldValue: snapshot({ qty: 120, costPrice: 850, name: 'Saree' }),
+    newValue: snapshot({ qty: 118, costPrice: 900, name: 'Saree' }),
+    reason: 'Supplier price rise', changedBy: 'Asha',
+  }),
+  cLog({ id: 'c2', action: 'create', field: 'other', oldValue: null,
+    newValue: snapshot({ qty: 5, unit: 'pcs', name: 'New Kurta' }), stockItemId: 'n1',
+    stockItemName: 'New Kurta', changedBy: 'Ravi', reason: 'Created', createdAt: '2026-01-15T10:00:00.000Z' }),
+  cLog({ id: 'c3', action: 'out', field: 'qty', oldValue: '10', newValue: '7', delta: -3,
+    stockItemName: 'Cotton Saree', changedBy: 'Asha', source: 'whatsapp_auto_reply',
+    reason: 'Sold at counter', createdAt: '2026-02-01T11:00:00.000Z' }),
+  cLog({ id: 'c4', action: 'delete', field: 'other', oldValue: snapshot({ qty: 2, unit: 'set' }),
+    newValue: null, stockItemId: 'old', stockItemName: 'Old Set', changedBy: 'Ravi', reason: 'Discontinued',
+    createdAt: '2026-01-10T10:00:00.000Z' }),
+];
+const statsNow = new Date('2026-02-01T18:00:00.000Z');
 
 const out = {
   low: {
@@ -108,6 +182,75 @@ const out = {
     negative: resolveReceivedQty(entry(), -4),
     fraction: resolveReceivedQty(entry(), 3.9),
     notANumber: resolveReceivedQty(entry({ qty: 7 }), Number.NaN),
+  },
+
+  forecast: {
+    none: consumptionEstimate([], 'a', fopts),
+    a: consumptionEstimate(forecastLogs, 'a', fopts),
+    outsideWindowIgnored: consumptionEstimate(
+      [log({ id: 'old', stockItemId: 'a', action: 'in', delta: 10, createdAt: '2025-11-01T00:00:00.000Z' }),
+       log({ id: 'new', stockItemId: 'a', delta: -10, createdAt: '2026-01-31T00:00:00.000Z' })],
+      'a', fopts),    floorOneDay: consumptionEstimate(
+      [log({ id: 'h1', stockItemId: 'a', action: 'in', delta: 10, createdAt: '2026-01-31T12:00:00.000Z' }),
+       log({ id: 'h2', stockItemId: 'a', delta: -10, createdAt: '2026-01-31T18:00:00.000Z' })],
+      'a', fopts),
+    medium: consumptionEstimate([
+      log({ id: 'm0', stockItemId: 'a', action: 'in', delta: 20, createdAt: '2026-01-10T00:00:00.000Z' }),
+      log({ id: 'm1', stockItemId: 'a', delta: -5, createdAt: '2026-01-15T00:00:00.000Z' }),
+      log({ id: 'm2', stockItemId: 'a', delta: -5, createdAt: '2026-01-20T00:00:00.000Z' }),
+      log({ id: 'm3', stockItemId: 'a', delta: -5, createdAt: '2026-01-25T00:00:00.000Z' }),
+    ], 'a', fopts),
+    high: consumptionEstimate(
+      Array.from({ length: 9 }, (_, k) => log({
+        id: 'hi' + k, stockItemId: 'a', action: k === 0 ? 'in' : 'out',
+        delta: k === 0 ? 100 : -2, createdAt: new Date(Date.UTC(2026, 0, k + 1)).toISOString(),
+      })), 'a', fopts),
+    cover: {
+      normal: daysOfCover(50, 2.5),
+      noRate: daysOfCover(50, 0),
+      negativeQty: daysOfCover(-4, 2),
+    },
+    coverLabel: {
+      unknown: formatDaysOfCover(null),
+      out: formatDaysOfCover(0),
+      underOne: formatDaysOfCover(0.4),
+      one: formatDaysOfCover(1),
+      many: formatDaysOfCover(4.4),
+    },
+  },
+
+  forecastRows: forecast.map((r) => ({
+    id: r.stockItemId, urgency: r.urgency, days: r.daysOfCover === null ? null : Math.round(r.daysOfCover * 100) / 100,
+    suggested: r.suggestedQty, queued: r.queued, confidence: r.confidence,
+    hasDate: r.stockoutAt !== null,
+  })),
+  forecastSummary: summariseForecast(forecast),
+  forecastMaxCap: forecastRestock(
+    [item({ id: 'cap', qty: 10, minQty: 1, maxQty: 20 })],
+    [], [log({ id: 'cap0', stockItemId: 'cap', action: 'in', delta: 100, createdAt: '2026-01-22T00:00:00.000Z' }),
+        log({ id: 'cap1', stockItemId: 'cap', delta: -100, createdAt: '2026-01-31T00:00:00.000Z' })],
+    { ...fopts, now: '2026-02-01T00:00:00.000Z' })[0],
+
+  change: {
+    update: describeChange(changeLogs[0]),
+    create: describeChange(changeLogs[1]),
+    movement: describeChange(changeLogs[2]),
+    remove: describeChange(changeLogs[3]),
+    values: {
+      action: distinctValues(changeLogs, 'action'),
+      source: distinctValues(changeLogs, 'source'),
+      field: distinctValues(changeLogs, 'field'),
+    },
+    filtered: {
+      all: filterChangeLogs(changeLogs, EMPTY_CHANGE_FILTERS).map((l) => l.id),
+      bySearch: filterChangeLogs(changeLogs, { ...EMPTY_CHANGE_FILTERS, search: 'supplier' }).map((l) => l.id),
+      byOperator: filterChangeLogs(changeLogs, { ...EMPTY_CHANGE_FILTERS, search: 'ravi' }).map((l) => l.id),
+      byAction: filterChangeLogs(changeLogs, { ...EMPTY_CHANGE_FILTERS, action: 'out' }).map((l) => l.id),
+      bySource: filterChangeLogs(changeLogs, { ...EMPTY_CHANGE_FILTERS, source: 'whatsapp_auto_reply' }).map((l) => l.id),
+      noMatch: filterChangeLogs(changeLogs, { ...EMPTY_CHANGE_FILTERS, search: 'zzz' }).length,
+    },
+    stats: changeLogStats(changeLogs, statsNow),
+    csv: changeLogCsv(changeLogs),
   },
 };
 
@@ -232,6 +375,60 @@ console.log('\n=== this test can fail ===');
 ok('a filter that returned everything would be caught', d.filtered.lowOnly.length === 1);
 ok('a valuation that priced everything would be caught', d.valuation.unpriced === 1);
 ok('a permissive transition map would be caught', d.transitions.receivedToOrdered === false);
+
+console.log('\n=== forecast: measured from real outflow, with its denominator ===');
+ok('no history means no rate, not a guessed one', d.forecast.none.perDay === 0 && d.forecast.none.confidence === 'none');
+ok('units out sums the negative movements', d.forecast.a.unitsOut === 30, String(d.forecast.a.unitsOut));
+ok('receiving stock does not reduce the rate', d.forecast.a.movements === 2, String(d.forecast.a.movements));
+ok('a deletion is not trade and is excluded', d.forecast.a.unitsOut !== 530, String(d.forecast.a.unitsOut));
+ok('the rate divides by the observed span (30 / 12d)', Math.abs(d.forecast.a.perDay - 2.5) < 1e-9, String(d.forecast.a.perDay));
+ok('an out-of-window movement is ignored', d.forecast.outsideWindowIgnored.unitsOut === 10 && d.forecast.outsideWindowIgnored.movements === 1, JSON.stringify(d.forecast.outsideWindowIgnored));
+ok('the span never goes below one day', d.forecast.floorOneDay.observedDays === 1, String(d.forecast.floorOneDay.observedDays));
+ok('three movements over three weeks is medium confidence', d.forecast.medium.confidence === 'medium', d.forecast.medium.confidence);
+ok('many movements over a month is high confidence', d.forecast.high.confidence === 'high', d.forecast.high.confidence);
+ok('days of cover = qty / rate', d.forecast.cover.normal === 20, String(d.forecast.cover.normal));
+ok('no rate means cover is unknown, not infinite', d.forecast.cover.noRate === null);
+ok('negative stock clamps to zero days', d.forecast.cover.negativeQty === 0);
+ok('no rate is labelled unknown', d.forecast.coverLabel.unknown === 'cover unknown', d.forecast.coverLabel.unknown);
+ok('zero cover is labelled out now', d.forecast.coverLabel.out === 'out now', d.forecast.coverLabel.out);
+ok('a fraction of a day is not rounded to zero', d.forecast.coverLabel.underOne === 'less than a day', d.forecast.coverLabel.underOne);
+ok('one day is singular', d.forecast.coverLabel.one === '1 day', d.forecast.coverLabel.one);
+ok('several days are plural and rounded', d.forecast.coverLabel.many === '4 days', d.forecast.coverLabel.many);
+
+console.log('\n=== forecast: ranked by urgency, not by name ===');
+ok('only items with movement are forecast', !d.forecastRows.some((r) => r.id === 'd'), JSON.stringify(d.forecastRows.map((r) => r.id)));
+ok('inactive items are never forecast', !d.forecastRows.some((r) => r.id === 'e'));
+ok('healthy items are left out', !d.forecastRows.some((r) => r.id === 'f'));
+ok('out of stock ranks first', d.forecastRows[0]?.id === 'c', JSON.stringify(d.forecastRows));
+ok('then the soonest run-out', d.forecastRows[1]?.id === 'a' && d.forecastRows[1]?.urgency === 'critical', JSON.stringify(d.forecastRows[1]));
+ok('then the watch item', d.forecastRows[2]?.id === 'b' && d.forecastRows[2]?.urgency === 'watch', JSON.stringify(d.forecastRows[2]));
+ok('days of cover is carried through', d.forecastRows[1]?.days === 4, String(d.forecastRows[1]?.days));
+ok('a queued item is marked, not hidden', d.forecastRows.find((r) => r.id === 'a')?.queued === true);
+ok('a projected date exists when a rate exists', d.forecastRows.every((r) => r.hasDate));
+ok('suggested qty covers lead + review time', d.forecastRows.find((r) => r.id === 'a')?.suggested === 43, String(d.forecastRows.find((r) => r.id === 'a')?.suggested));
+ok('the shelf maximum caps the suggestion', d.forecastMaxCap.suggestedQty === 10, String(d.forecastMaxCap.suggestedQty));
+ok('summary counts each urgency', d.forecastSummary.out === 1 && d.forecastSummary.critical === 1 && d.forecastSummary.watch === 1, JSON.stringify(d.forecastSummary));
+ok('summary names the next stockout', d.forecastSummary.nextStockoutAt !== null);
+
+console.log('\n=== change history: readable, filterable, exportable ===');
+ok('an edit names each changed field', d.change.update.summary === 'Qty 120 → 118 · Cost ₹850 → ₹900', d.change.update.summary);
+ok('an unchanged field is not mentioned', !d.change.update.summary.includes('Name'));
+ok('the before value is the first change', d.change.update.before === 'Qty 120', d.change.update.before);
+ok('the after value is the first change', d.change.update.after === 'Qty 118', d.change.update.after);
+ok('a creation says what was created', d.change.create.summary === 'Item created · 5 pcs', d.change.create.summary);
+ok('a quantity movement reads as one', d.change.movement.summary === 'Stock out 10 → 7 (-3)', d.change.movement.summary);
+ok('a deletion says what was lost', d.change.remove.summary === 'Item deleted · had 2 set', d.change.remove.summary);
+ok('filter values are distinct and sorted', d.change.values.source.join(',') === 'manual,whatsapp_auto_reply', d.change.values.source.join(','));
+ok('no filter keeps everything', d.change.filtered.all.length === 4);
+ok('search matches the reason', d.change.filtered.bySearch.join(',') === 'c1', d.change.filtered.bySearch.join(','));
+ok('search matches the operator case-insensitively', d.change.filtered.byOperator.join(',') === 'c2,c4', d.change.filtered.byOperator.join(','));
+ok('action filter is exact', d.change.filtered.byAction.join(',') === 'c3');
+ok('source filter is exact', d.change.filtered.bySource.join(',') === 'c3');
+ok('a miss returns nothing rather than everything', d.change.filtered.noMatch === 0);
+ok('stats count today, items and operators', d.change.stats.total === 4 && d.change.stats.today === 2 && d.change.stats.items === 3 && d.change.stats.operators === 2, JSON.stringify(d.change.stats));
+ok('the CSV names the readable summary', d.change.csv.split('\n')[0].includes('summary'));
+ok('the CSV carries the rendered change', d.change.csv.includes('Qty 120 → 118'));
+
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

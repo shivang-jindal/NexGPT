@@ -12,6 +12,7 @@ import {
   FileText,
   MessagesSquare,
   MessageSquare,
+  MessageSquareReply,
   KeyRound,
   Globe,
   Workflow,
@@ -44,6 +45,7 @@ import {
 import { TermsGate } from './modules/compliance/TermsGate';
 import { useTermsAcceptance } from './modules/compliance/useTermsAcceptance';
 import { BusinessOverviewPanel } from './modules/business/BusinessOverviewPanel';
+import { DailyDigestPanel } from './modules/business/DailyDigestPanel';
 import { WorkflowsPanel } from './modules/business/WorkflowsPanel';
 import { OfficialMessagingPage } from './modules/whatsapp/pages/OfficialMessagingPage';
 import { MessMapPage } from './modules/messmap/MessMapPage';
@@ -74,6 +76,7 @@ import {
   AudiencePage,
   TemplatesPage,
   MessageLogsPage,
+  FollowUpsPage,
   AIChatsPage,
   AIProvidersPage,
   AIWebClientsPage,
@@ -156,6 +159,7 @@ const NAV: NavGroup[] = [
       { to: '/whatsapp/audience', label: 'Audience', hint: 'Contacts & segments', icon: <Users className="h-4 w-4" /> },
       { to: '/whatsapp/templates', label: 'Templates', hint: 'Variables', icon: <FileText className="h-4 w-4" /> },
       { to: '/whatsapp/messages', label: 'Message Logs', hint: 'History', icon: <MessagesSquare className="h-4 w-4" /> },
+      { to: '/whatsapp/followups', label: 'Follow-ups', hint: 'Waiting replies', icon: <MessageSquareReply className="h-4 w-4" /> },
     ],
   },
   {
@@ -371,6 +375,8 @@ const Dashboard: React.FC = () => {
         <StatCard label="Captures" value={captures.length} icon={<Wand2 className="h-4 w-4" />} />
         <StatCard label="Lessons" value={lessons.length + insights.length} icon={<Brain className="h-4 w-4" />} />
       </section>
+
+      <DailyDigestPanel />
 
       <section className="grid gap-4 lg:grid-cols-2">
         <div className="card p-6">
@@ -735,6 +741,7 @@ function Shell() {
             <Route path="/whatsapp/audience" element={<AudiencePage />} />
             <Route path="/whatsapp/templates" element={<TemplatesPage />} />
             <Route path="/whatsapp/messages" element={<MessageLogsPage />} />
+            <Route path="/whatsapp/followups" element={<FollowUpsPage />} />
 
             {/* AI */}
             <Route path="/ai" element={<AIChatsPage />} />

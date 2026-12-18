@@ -40,7 +40,9 @@ npm run dev          # http://localhost:5173
 - **Stock tracking** by name, code, category, unit (`pcs`/`meters`/`rolls`/`kg`/`dozen`/`set`/`box`), with cost/selling/MRP, HSN code, location and tags. The Stock page can create, edit and delete items, search and filter them, and export the current view as CSV.
 - **Set Builder (BOM)** — define composite sets and their components. Link components to real stock items and the page computes **how many sets your current stock can build**, plus material cost and margin.
 - **Restock queue** (`/inventory/restock`) — low-stock items are queued with a suggested quantity, marked ordered with a supplier, and received back into stock through the audited adjustment path. The lifecycle is documented in [docs/inventory-and-restock.md](docs/inventory-and-restock.md).
+- **Stockout forecast** — the same page ranks items by when they will run out, projected from recorded stock movements, with an adjustable supplier lead time, a confidence label and a suggested purchase quantity. It is an estimate and says so.
 - **Append-only audit log** — every create/update/adjust/delete writes an entry with the delta, old → new value, reason, who changed it, and the source. Nothing is ever silently overwritten.
+- **Readable change history** (`/inventory/logs`) — the log as sentences (`Qty 120 → 118 · Cost ₹850 → ₹900`), filterable by text, action, source and field, with a summary strip and CSV export.
 - **Low-stock alerts** driven by per-item `minQty`.
 
 ### WhatsApp
@@ -48,6 +50,7 @@ npm run dev          # http://localhost:5173
 - **Templates** with `{{variable}}` discovery and a live preview that substitutes sample values.
 - **Campaigns** — target a segment, selected contacts, or everyone. Honours **dry-run**, **throttle**, and **per-recipient retries**, and writes one message log per attempt.
 - **Message logs** — full inbound/outbound history with CSV export.
+- **Follow-up queue** (`/whatsapp/followups`) — every customer whose latest message has no reply after it, ranked by waiting time, with a draft reply from your templates. Placeholders it cannot know are left visible and listed. Blocked and opted-out contacts are shown but cannot be messaged. Inbound messages from the local bridge are merged in, so messages received while the app was closed still appear. See [docs/daily-operations.md](docs/daily-operations.md).
 - **Auto-reply rules** — `exact` / `contains` / `startsWith` / `endsWith` / `regex` / `intent` matching, with cooldowns and daily caps.
 - **Out-of-stock prompts** — when a rule hits an out-of-stock condition the flow *pauses* for a human: reply "not available", or notify the owner to purchase (optionally logging a restock).
 
@@ -66,6 +69,7 @@ npm run dev          # http://localhost:5173
 - **Autopsy** — post-mortem that produces a timeline, lessons, and scored insights; promote a lesson to an insight.
 
 ### Everywhere
+- **Daily digest** on the dashboard — stock, run-out forecast, purchase queue, waiting customers, failed sends and pending decisions in one summary, exportable as Markdown or saved to disk through the local backend.
 - **⌘K / Ctrl+K** command palette across projects, tasks, requirements, captures and findings.
 - **Quick capture** modal (button or ⌘⇧K).
 - Every AI-generated item carries provenance (`Inferred` / `Confirmed` / `Uncertain`) you can accept or reject.
