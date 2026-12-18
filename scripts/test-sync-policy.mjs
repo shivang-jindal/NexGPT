@@ -135,6 +135,7 @@ const snapshot = {
   automationRules: [{ id: 'r1', trigger: 'stock_low' }],
   automationLogs: [{ id: 'al1', at: '2026-01-01' }],
   outOfStockPrompts: [{ id: 'p1', sku: 'X' }],
+  restockEntries: [{ id: 'rs1', stockItemId: 'a1', qty: 5, status: 'needed' }],
   appSettings: { appName: 'NexGPT', operatorName: 'Shivang Jindal' },
   localAuditLogs: [{ id: 'au1', what: 'deleted stock' }],
   addStockItem: () => {},

@@ -31,6 +31,7 @@ import {
   CheckCircle2,
   ShieldAlert,
   Sparkles,
+  ShoppingCart,
 } from 'lucide-react';
 import {
   cn,
@@ -67,6 +68,7 @@ import {
   InventoryPage,
   InventoryLogsPage,
   SetBuilderPage,
+  RestockPage,
   WhatsAppConnectPage,
   CampaignsPage,
   AudiencePage,
@@ -140,6 +142,7 @@ const NAV: NavGroup[] = [
     title: 'Inventory',
     items: [
       { to: '/inventory', label: 'Stock', hint: 'Items on hand', icon: <Boxes className="h-4 w-4" /> },
+      { to: '/inventory/restock', label: 'Restock', hint: 'Purchase queue', icon: <ShoppingCart className="h-4 w-4" /> },
       { to: '/inventory/logs', label: 'Change Logs', hint: 'Audit trail', icon: <History className="h-4 w-4" /> },
       { to: '/inventory/sets', label: 'Set Builder', hint: 'Bill of materials', icon: <Layers className="h-4 w-4" /> },
     ],
@@ -721,6 +724,7 @@ function Shell() {
 
             {/* Inventory */}
             <Route path="/inventory" element={<InventoryPage />} />
+            <Route path="/inventory/restock" element={<RestockPage />} />
             <Route path="/inventory/logs" element={<InventoryLogsPage />} />
             <Route path="/inventory/sets" element={<SetBuilderPage />} />
 

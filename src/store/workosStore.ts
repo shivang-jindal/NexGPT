@@ -18,12 +18,19 @@ import type {
   OutOfStockPromptEvent,
   AppSettings,
   LocalAuditLog,
+  RestockEntry,
 } from '@/shared/types';
 import { uid } from '@/shared/utils/id';
 import { normalizePhone } from '@/shared/utils/phone';
 import { sendViaDeepLink, sendViaSocket, sendBulkViaBridge } from '@/modules/whatsapp/transport';
 import { useWorkOSStore } from '@/shared/store/useWorkOSStore';
 import { seedWholesalerSlice } from './seedWholesaler';
+import {
+  activeEntryFor,
+  canTransition,
+  resolveReceivedQty,
+  suggestReorderQty,
+} from '@/modules/inventory/restock';
 
 interface WorkOSState {
   hydrated: boolean;
@@ -43,6 +50,8 @@ interface WorkOSState {
   outOfStockPrompts: OutOfStockPromptEvent[];
   appSettings: AppSettings;
   localAuditLogs: LocalAuditLog[];
+  /** Purchase queue for low-stock items; see modules/inventory/restock.ts. */
+  restockEntries: RestockEntry[];
 
   addStockItem: (s: Partial<StockItem>) => StockItem;
   updateStockItem: (
@@ -58,6 +67,38 @@ interface WorkOSState {
     reason?: string,
     source?: StockChangeLog['source'],
   ) => void;
+
+  /* --- restock queue -------------------------------------------- */
+  /**
+   * Puts an item on the purchase queue. An item that is already queued is not
+   * duplicated: the existing open entry is returned with `created: false`.
+   */
+  queueRestock: (input: {
+    stockItemId: string;
+    qty?: number;
+    supplier?: string;
+    note?: string;
+  }) => { entry: RestockEntry; created: boolean } | null;
+  /** Edits the planned quantity, supplier or note of an open entry. */
+  updateRestockEntry: (
+    id: string,
+    patch: Partial<Pick<RestockEntry, 'qty' | 'supplier' | 'note'>>,
+  ) => void;
+  /** needed → ordered. Refused (false) from any other state. */
+  markRestockOrdered: (id: string, supplier?: string) => boolean;
+  /**
+   * ordered → received, adding the received units to stock in the same
+   * transaction so the queue and the stock table cannot disagree.
+   */
+  receiveRestock: (
+    id: string,
+    receivedQty?: number,
+    note?: string,
+  ) => { ok: boolean; error?: string; entry?: RestockEntry };
+  /** needed|ordered → cancelled. Never touches stock. */
+  cancelRestock: (id: string, note?: string) => boolean;
+  /** Drops a terminal entry from the list. Open entries must be cancelled first. */
+  removeRestockEntry: (id: string) => boolean;
 
   setWhatsAppSession: (s: Partial<WhatsAppSession>) => void;
   resetWhatsAppSession: () => void;
@@ -238,6 +279,7 @@ export const useWorkOSWholesalerStore = create<WorkOSState>((set, get) => ({
   outOfStockPrompts: [],
   appSettings: defaultSettings,
   localAuditLogs: [],
+  restockEntries: [],
 
   addStockItem: (s) => {
     const id = crypto.randomUUID();
@@ -368,6 +410,134 @@ export const useWorkOSWholesalerStore = create<WorkOSState>((set, get) => ({
       stockItems: next,
       stockChangeLogs: [...get().stockChangeLogs, log],
     });
+  },
+
+  /* ---------------- restock queue ---------------- */
+
+  queueRestock: ({ stockItemId, qty, supplier, note }) => {
+    const item = get().stockItems.find((i) => i.id === stockItemId);
+    if (!item) return null;
+
+    const existing = activeEntryFor(get().restockEntries, stockItemId);
+    if (existing) {
+      // Never duplicate an open line. Report the existing one so the caller can
+      // say "already on the list" instead of silently doing nothing.
+      return { entry: existing, created: false };
+    }
+
+    const now = new Date().toISOString();
+    const planned = Math.max(1, Math.floor(qty ?? suggestReorderQty(item)));
+    const entry: RestockEntry = {
+      id: uid(),
+      stockItemId,
+      stockItemName: item.name,
+      unit: item.unit,
+      qty: planned,
+      status: 'needed',
+      supplier: supplier?.trim() || undefined,
+      note: note?.trim() || undefined,
+      createdAt: now,
+      updatedAt: now,
+    };
+    set((s) => ({ restockEntries: [entry, ...s.restockEntries] }));
+    return { entry, created: true };
+  },
+
+  updateRestockEntry: (id, patch) => {
+    set((s) => ({
+      restockEntries: s.restockEntries.map((e) => {
+        if (e.id !== id || !(e.status === 'needed' || e.status === 'ordered')) return e;
+        const qty = patch.qty === undefined ? e.qty : Math.max(1, Math.floor(patch.qty));
+        return { ...e, ...patch, qty, updatedAt: new Date().toISOString() };
+      }),
+    }));
+  },
+
+  markRestockOrdered: (id, supplier) => {
+    const entry = get().restockEntries.find((e) => e.id === id);
+    if (!entry || !canTransition(entry.status, 'ordered')) return false;
+    const now = new Date().toISOString();
+    set((s) => ({
+      restockEntries: s.restockEntries.map((e) =>
+        e.id === id
+          ? {
+              ...e,
+              status: 'ordered',
+              supplier: supplier?.trim() || e.supplier,
+              orderedAt: now,
+              updatedAt: now,
+            }
+          : e,
+      ),
+    }));
+    return true;
+  },
+
+  receiveRestock: (id, receivedQty, note) => {
+    const entry = get().restockEntries.find((e) => e.id === id);
+    if (!entry) return { ok: false, error: 'Restock entry not found.' };
+    if (!canTransition(entry.status, 'received')) {
+      return { ok: false, error: `Cannot receive an entry that is ${entry.status}.` };
+    }
+    const item = get().stockItems.find((i) => i.id === entry.stockItemId);
+    if (!item) {
+      // Receiving into a deleted item would lose the units. Refuse and say so.
+      return { ok: false, error: 'The stock item no longer exists. Cancel this entry instead.' };
+    }
+
+    const qty = resolveReceivedQty(entry, receivedQty);
+    if (qty > 0) {
+      get().adjustStock(
+        entry.stockItemId,
+        qty,
+        `Restock received${entry.supplier ? ` from ${entry.supplier}` : ''}${note ? `: ${note}` : ''}`,
+        'purchase',
+      );
+    }
+
+    const now = new Date().toISOString();
+    let updated: RestockEntry | undefined;
+    set((s) => ({
+      restockEntries: s.restockEntries.map((e) => {
+        if (e.id !== id) return e;
+        updated = {
+          ...e,
+          status: 'received',
+          receivedQty: qty,
+          receivedAt: now,
+          note: note?.trim() || e.note,
+          updatedAt: now,
+        };
+        return updated;
+      }),
+    }));
+    return { ok: true, entry: updated };
+  },
+
+  cancelRestock: (id, note) => {
+    const entry = get().restockEntries.find((e) => e.id === id);
+    if (!entry || !canTransition(entry.status, 'cancelled')) return false;
+    const now = new Date().toISOString();
+    set((s) => ({
+      restockEntries: s.restockEntries.map((e) =>
+        e.id === id
+          ? {
+              ...e,
+              status: 'cancelled',
+              note: note?.trim() || e.note,
+              updatedAt: now,
+            }
+          : e,
+      ),
+    }));
+    return true;
+  },
+
+  removeRestockEntry: (id) => {
+    const entry = get().restockEntries.find((e) => e.id === id);
+    if (!entry || entry.status === 'needed' || entry.status === 'ordered') return false;
+    set((s) => ({ restockEntries: s.restockEntries.filter((e) => e.id !== id) }));
+    return true;
   },
 
   setWhatsAppSession: (s) => {
@@ -1027,6 +1197,7 @@ export function restoreWholesalerSnapshot(snapshot: Record<string, unknown>): bo
     'automationLogs',
     'outOfStockPrompts',
     'localAuditLogs',
+    'restockEntries',
   ] as const;
   if (arrayKeys.some((key) => snapshot[key] !== undefined && !Array.isArray(snapshot[key]))) {
     return false;

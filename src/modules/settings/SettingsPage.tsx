@@ -222,6 +222,7 @@ export const SettingsPage: React.FC = () => {
         automationRules: wholesalerState.automationRules,
         automationLogs: wholesalerState.automationLogs,
         outOfStockPrompts: wholesalerState.outOfStockPrompts,
+        restockEntries: wholesalerState.restockEntries,
         aiProviders: wholesalers.aiProviders,
         aiChatSessions: wholesalers.aiChatSessions,
         activeAiChatId: wholesalers.activeAiChatId,

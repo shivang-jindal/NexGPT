@@ -37,8 +37,9 @@ npm run dev          # http://localhost:5173
 ## Feature tour
 
 ### Inventory (textile)
-- **Stock tracking** by name, code, category, unit (`pcs`/`meters`/`rolls`/`kg`/`dozen`/`set`/`box`), with cost/selling/MRP, HSN code, location and tags.
+- **Stock tracking** by name, code, category, unit (`pcs`/`meters`/`rolls`/`kg`/`dozen`/`set`/`box`), with cost/selling/MRP, HSN code, location and tags. The Stock page can create, edit and delete items, search and filter them, and export the current view as CSV.
 - **Set Builder (BOM)** — define composite sets and their components. Link components to real stock items and the page computes **how many sets your current stock can build**, plus material cost and margin.
+- **Restock queue** (`/inventory/restock`) — low-stock items are queued with a suggested quantity, marked ordered with a supplier, and received back into stock through the audited adjustment path. The lifecycle is documented in [docs/inventory-and-restock.md](docs/inventory-and-restock.md).
 - **Append-only audit log** — every create/update/adjust/delete writes an entry with the delta, old → new value, reason, who changed it, and the source. Nothing is ever silently overwritten.
 - **Low-stock alerts** driven by per-item `minQty`.
 

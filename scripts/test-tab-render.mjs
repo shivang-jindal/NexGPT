@@ -168,6 +168,10 @@ const SCENARIOS = {
   },
   official: async () => React.createElement(
     (await import('@/modules/whatsapp/pages/OfficialMessagingPage')).OfficialMessagingPage),
+  inventory: async () => React.createElement(
+    (await import('@/modules/inventory/pages/InventoryPage')).InventoryPage),
+  restock: async () => React.createElement(
+    (await import('@/modules/inventory/pages/RestockPage')).RestockPage),
 };
 
 (async () => {
@@ -375,6 +379,16 @@ console.log('\n=== every new panel mounts, not just compiles ===');
   const official = run('official');
   ok('official messaging page mounts', official.ok, official.error || '');
   ok('it names the legacy bridge as deprecated', /legacy/i.test(String(official.html || '')));
+
+  const inventory = run('inventory');
+  ok('inventory page mounts', inventory.ok, inventory.error || '');
+  ok('it offers a real add-item control', /Add item/.test(String(inventory.html || '')));
+  ok('it shows the stock table', /Stock items/.test(String(inventory.html || '')));
+
+  const restock = run('restock');
+  ok('restock page mounts', restock.ok, restock.error || '');
+  ok('it shows the queue summary', /To order/.test(String(restock.html || '')));
+  ok('an empty queue is an honest empty state', /Nothing queued/.test(String(restock.html || '')));
 }
 
 console.log('\n=== the urgency comparator, including the branch the UI cannot reach ===');

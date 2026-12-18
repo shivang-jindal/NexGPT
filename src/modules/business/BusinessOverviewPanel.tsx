@@ -143,6 +143,14 @@ export const BusinessOverviewPanel: React.FC<{ projectId?: string | null }> = ({
           >
             Open inventory <ChevronRight className="ml-1 h-3 w-3" />
           </Link>
+          {inventory.alerts.length > 0 ? (
+            <Link
+              to="/inventory/restock"
+              className="mt-3 ml-4 inline-flex items-center text-xs font-semibold text-brand-500 hover:text-brand-400"
+            >
+              Queue restock <ChevronRight className="ml-1 h-3 w-3" />
+            </Link>
+          ) : null}
         </div>
       </div>
 

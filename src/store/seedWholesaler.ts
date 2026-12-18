@@ -534,6 +534,7 @@ export function seedWholesalerSlice() {
     automationLogs,
     outOfStockPrompts,
     localAuditLogs: [] as never[],
+    restockEntries: [] as never[],
   };
 }
 

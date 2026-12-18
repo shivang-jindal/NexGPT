@@ -64,6 +64,7 @@ export const REMOTE_COLLECTIONS = [
   'automationRules',
   'automationLogs',
   'outOfStockPrompts',
+  'restockEntries',
   'aiChatSessions',
 ] as const;
 

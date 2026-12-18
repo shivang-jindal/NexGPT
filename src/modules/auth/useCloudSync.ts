@@ -193,7 +193,7 @@ export function useCloudSync(): void {
     const snapshot = (): Record<string, unknown> => {
       const { stockItems, stockChangeLogs, audienceContacts, audienceLists, whatsappCampaigns,
         whatsappMessageLogs, messageTemplates, automationRules, automationLogs,
-        outOfStockPrompts, aiChatSessions, appSettings } = useWorkOSWholesalerStore.getState();
+        outOfStockPrompts, restockEntries, aiChatSessions, appSettings } = useWorkOSWholesalerStore.getState();
       return {
         stockItems,
         stockChangeLogs,
@@ -205,6 +205,7 @@ export function useCloudSync(): void {
         automationRules,
         automationLogs,
         outOfStockPrompts,
+        restockEntries,
         aiChatSessions,
         appSettings,
         // The project slice syncs from the other store. Passed through so the

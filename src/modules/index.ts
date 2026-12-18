@@ -1,6 +1,7 @@
 export * from './inventory/pages/InventoryPage';
 export * from './inventory/pages/InventoryLogsPage';
 export * from './inventory/pages/SetBuilderPage';
+export * from './inventory/pages/RestockPage';
 export * from './whatsapp/pages/WhatsAppConnectPage';
 export * from './whatsapp/pages/CampaignsPage';
 export * from './whatsapp/pages/AudiencePage';
