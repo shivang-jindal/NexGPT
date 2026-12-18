@@ -15,6 +15,7 @@ import {
   PackageCheck,
   PackagePlus,
   ShoppingCart,
+  TrendingDown,
   Truck,
   XCircle,
 } from 'lucide-react';
@@ -24,6 +25,13 @@ import { useWorkOSWholesalerStore } from '@/store/workosStore';
 import { formatRelative } from '@/shared/utils/date';
 import { formatMoney } from '../inventoryQuery';
 import { restockCandidates, summariseRestock } from '../restock';
+import {
+  forecastRestock,
+  summariseForecast,
+  formatDaysOfCover,
+  DEFAULT_LEAD_TIME_DAYS,
+  type ForecastUrgency,
+} from '../forecast';
 import type { RestockEntry, RestockStatus } from '@/shared/types';
 
 const STATUS_TONE: Record<RestockStatus, 'muted' | 'info' | 'success' | 'danger'> = {
@@ -33,10 +41,27 @@ const STATUS_TONE: Record<RestockStatus, 'muted' | 'info' | 'success' | 'danger'
   cancelled: 'danger',
 };
 
+const URGENCY_TONE: Record<ForecastUrgency, 'danger' | 'warning' | 'info' | 'muted'> = {
+  out: 'danger',
+  critical: 'danger',
+  soon: 'warning',
+  watch: 'info',
+  healthy: 'muted',
+};
+
+const URGENCY_LABEL: Record<ForecastUrgency, string> = {
+  out: 'out of stock',
+  critical: 'order now',
+  soon: 'running out',
+  watch: 'watch',
+  healthy: 'healthy',
+};
+
 type Tab = 'open' | 'history' | 'all';
 
 export const RestockPage: React.FC = () => {
   const stockItems = useWorkOSWholesalerStore((s) => s.stockItems);
+  const stockChangeLogs = useWorkOSWholesalerStore((s) => s.stockChangeLogs);
   const entries = useWorkOSWholesalerStore((s) => s.restockEntries);
   const queueRestock = useWorkOSWholesalerStore((s) => s.queueRestock);
   const updateRestockEntry = useWorkOSWholesalerStore((s) => s.updateRestockEntry);
@@ -47,6 +72,7 @@ export const RestockPage: React.FC = () => {
   const pushToast = useWorkOSWholesalerStore((s) => s.pushToast);
 
   const [tab, setTab] = React.useState<Tab>('open');
+  const [leadTimeDays, setLeadTimeDays] = React.useState(DEFAULT_LEAD_TIME_DAYS);
   const [ordering, setOrdering] = React.useState<RestockEntry | null>(null);
   const [supplier, setSupplier] = React.useState('');
   const [receiving, setReceiving] = React.useState<RestockEntry | null>(null);
@@ -55,17 +81,22 @@ export const RestockPage: React.FC = () => {
 
   const summary = React.useMemo(() => summariseRestock(entries, stockItems), [entries, stockItems]);
   const candidates = React.useMemo(() => restockCandidates(stockItems, entries), [stockItems, entries]);
+  const forecast = React.useMemo(
+    () => forecastRestock(stockItems, entries, stockChangeLogs, { leadTimeDays }),
+    [stockItems, entries, stockChangeLogs, leadTimeDays],
+  );
+  const forecastSummary = React.useMemo(() => summariseForecast(forecast), [forecast]);
 
   const rows = entries.filter((e) =>
     tab === 'all' ? true : tab === 'open' ? e.status === 'needed' || e.status === 'ordered' : e.status === 'received' || e.status === 'cancelled',
   );
 
-  const queue = (stockItemId: string) => {
-    const result = queueRestock({ stockItemId });
+  const queue = (stockItemId: string, qty?: number) => {
+    const result = queueRestock({ stockItemId, qty });
     if (!result) return;
     pushToast(
       result.created
-        ? { kind: 'success', title: 'Added to restock queue', body: result.entry.stockItemName }
+        ? { kind: 'success', title: 'Added to restock queue', body: `${result.entry.stockItemName} · ${result.entry.qty} ${result.entry.unit}` }
         : { kind: 'info', title: 'Already queued', body: result.entry.stockItemName },
     );
   };
@@ -156,6 +187,83 @@ export const RestockPage: React.FC = () => {
           hint={summary.unpriced ? `${summary.unpriced} line(s) have no cost price` : 'Open lines at recorded cost'}
         />
       </section>
+
+      <Panel
+        className="mb-4"
+        title="Stockout forecast"
+        description="Projected from recorded stock movements. It is an estimate, not a promise: confidence says how much history it has."
+        actions={
+          <label className="flex items-center gap-2 text-xs font-medium text-ink-600">
+            Lead time
+            <Input
+              type="number"
+              min={1}
+              max={120}
+              value={String(leadTimeDays)}
+              aria-label="Supplier lead time in days"
+              onChange={(e) => setLeadTimeDays(Math.max(1, Math.min(120, Number(e.target.value) || 1)))}
+              className="h-8 w-16"
+            />
+            days
+          </label>
+        }
+      >
+        {forecast.length === 0 ? (
+          <div className="py-4 text-center">
+            <TrendingDown className="mx-auto h-7 w-7 text-ink-600" />
+            <p className="mt-2 text-sm font-medium text-ink-900">No movement to project from yet.</p>
+            <p className="mx-auto mt-1 max-w-md text-sm text-ink-500">
+              The forecast reads the stock change log. Adjust quantities, receive purchases or
+              record sales and it starts ranking items by how soon they run out.
+            </p>
+          </div>
+        ) : (
+          <>
+            <p className="mb-2 text-xs text-ink-500">
+              {forecastSummary.out + forecastSummary.critical} item(s) need a decision inside the{' '}
+              {leadTimeDays}-day lead time
+              {forecastSummary.nextStockoutAt
+                ? ` · next run-out ${new Date(forecastSummary.nextStockoutAt).toLocaleDateString()}`
+                : ''}
+              .
+            </p>
+            <ul className="divide-y divide-white/[0.08]">
+              {forecast.map((row) => (
+                <li key={row.stockItemId} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-sm font-medium text-ink-900">{row.name}</p>
+                      <Badge variant={URGENCY_TONE[row.urgency]} size="sm">
+                        {URGENCY_LABEL[row.urgency]}
+                      </Badge>
+                      <Badge variant="muted" size="sm">
+                        {row.confidence} confidence
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-ink-500">
+                      {row.qty} {row.unit} on hand · {row.perDay.toFixed(2)}/day from{' '}
+                      {row.movements} movement{row.movements === 1 ? '' : 's'}
+                      {row.daysOfCover !== null
+                        ? ` · ${formatDaysOfCover(row.daysOfCover)} left`
+                        : ''}
+                      {row.stockoutAt ? ` (${new Date(row.stockoutAt).toLocaleDateString()})` : ''}
+                    </p>
+                  </div>
+                  {row.queued ? (
+                    <Badge variant="info" size="sm">
+                      already queued
+                    </Badge>
+                  ) : (
+                    <Button size="sm" variant="secondary" onClick={() => queue(row.stockItemId, row.suggestedQty)}>
+                      Queue {row.suggestedQty}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Panel>
 
       {candidates.length > 0 ? (
         <Panel
